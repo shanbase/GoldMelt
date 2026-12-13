@@ -131,7 +131,7 @@ fn initializes_a_project_adds_a_package_and_runs_its_entry_point() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let stdout = String::from_utf8(run.stdout).unwrap();
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
     assert!(stdout.ends_with("72\n"), "{stdout}");
     fs::remove_dir_all(dir).unwrap();
 }
@@ -171,7 +171,10 @@ fn melt_run_executes_a_built_native_binary_instead_of_reading_it_as_source() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    assert_eq!(String::from_utf8(run.stdout).unwrap(), "native run works\n");
+    assert_eq!(
+        String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n"),
+        "native run works\n"
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 
