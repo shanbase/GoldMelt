@@ -11,9 +11,9 @@ Clang and LLVM are needed at build time. They are not runtime dependencies of ge
 
 ## Compile a Gold file with GitHub Actions
 
-To compile without installing Rust or Clang locally, commit your `.gld` source file to this repository. Open **Actions → Compile Gold program → Run workflow**, choose the branch containing the file, and enter its repository-relative path (for example, `examples/hello.gld`). The workflow builds native Windows and Linux executables. When it finishes, download the matching `gold-program-windows-latest` or `gold-program-ubuntu-latest` artifact from the run summary and run the executable on that platform.
+To compile without installing Rust or Clang locally, commit your `.gld` source file to this repository. Open **Actions → Compile Gold program → Run workflow**, choose the branch containing the file, and enter its repository-relative path (for example, `examples/hello.gld`). The workflow builds and runs the program natively on Windows and Linux, showing its output in each job log. You can also request executable artifacts when repository Actions storage is available.
 
-The workflow accepts committed `.gld` files inside the repository. It does not upload Melt itself; it uploads the compiled Gold program.
+The workflow accepts committed `.gld` files inside the repository. It does not upload Melt itself; any uploaded executable is the compiled Gold program. The repository's Actions artifact storage is currently at quota, so leave **Upload the native executable as an Actions artifact** unchecked for now; the compile-and-run jobs still work.
 
 ## Build and use Melt
 

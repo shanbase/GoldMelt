@@ -8,6 +8,11 @@ on:
         required: true
         default: examples/hello.gld
         type: string
+      upload_executable:
+        description: Upload the native executable as an Actions artifact
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -15,6 +20,7 @@ permissions:
 jobs:
   compile:
     name: Compile for ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -69,13 +75,22 @@ jobs:
         run: |
           mkdir -p dist
           cargo run --release -p melt -- build "$GOLD_SOURCE_ABS" --release --output "dist/$PROGRAM_NAME"
+      - name: Run native program on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: ./dist/"$PROGRAM_NAME"
       - name: Compile native executable on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           cargo run --release -p melt -- build "$env:GOLD_SOURCE_ABS" --release --output "dist\$env:PROGRAM_NAME.exe"
+      - name: Run native program on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '& ".\dist\$env:PROGRAM_NAME.exe"'
       - uses: actions/upload-artifact@v4
+        if: inputs.upload_executable
         with:
           name: gold-program-${{ matrix.os }}
           path: dist/
