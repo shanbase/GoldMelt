@@ -104,13 +104,7 @@ impl Module {
             ));
         }
         let mut locals = HashMap::new();
-        collect_local_types(
-            &function.body,
-            &mut inferred,
-            &self.signatures,
-            &mut locals,
-            function.span,
-        )?;
+        collect_local_types(&function.body, &mut inferred, &self.signatures, &mut locals)?;
         let mut locals: Vec<_> = locals.into_iter().collect();
         locals.sort_by(|a, b| a.0.cmp(&b.0));
         for (index, (name, ty)) in locals.iter().enumerate() {
@@ -411,7 +405,6 @@ fn collect_local_types(
     environment: &mut HashMap<String, Type>,
     signatures: &HashMap<String, (Vec<Type>, Type)>,
     locals: &mut HashMap<String, Type>,
-    span: Span,
 ) -> Result<(), Diagnostic> {
     for statement in statements {
         match &statement.kind {
@@ -438,23 +431,11 @@ fn collect_local_types(
                 else_body,
                 ..
             } => {
-                collect_local_types(
-                    then_body,
-                    &mut environment.clone(),
-                    signatures,
-                    locals,
-                    span,
-                )?;
-                collect_local_types(
-                    else_body,
-                    &mut environment.clone(),
-                    signatures,
-                    locals,
-                    span,
-                )?;
+                collect_local_types(then_body, &mut environment.clone(), signatures, locals)?;
+                collect_local_types(else_body, &mut environment.clone(), signatures, locals)?;
             }
             StatementKind::While { body, .. } => {
-                collect_local_types(body, &mut environment.clone(), signatures, locals, span)?
+                collect_local_types(body, &mut environment.clone(), signatures, locals)?
             }
             _ => {}
         }

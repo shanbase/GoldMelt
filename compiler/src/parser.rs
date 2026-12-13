@@ -199,10 +199,7 @@ impl Parser {
 
     fn expression(&mut self, min_precedence: u8) -> Result<Expression, Diagnostic> {
         let mut left = self.prefix()?;
-        loop {
-            let Some((op, precedence)) = self.binary_operator() else {
-                break;
-            };
+        while let Some((op, precedence)) = self.binary_operator() {
             if precedence < min_precedence {
                 break;
             }

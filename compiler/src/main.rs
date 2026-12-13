@@ -122,10 +122,10 @@ fn compile(
         };
         build_dir.join(name)
     });
-    if let Some(parent) = executable.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = executable.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
     }
     let clang = std::env::var("MELT_CLANG").unwrap_or_else(|_| "clang".to_owned());
     let mut command = Command::new(&clang);
