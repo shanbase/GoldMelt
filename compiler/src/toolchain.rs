@@ -113,12 +113,12 @@ fn install_clang() -> Result<(), String> {
         if command_exists("choco") {
             return run_installer("choco", &["install", "llvm", "--yes", "--no-progress"]);
         }
-        return Err("Clang is missing and neither winget nor Chocolatey is available. Install LLVM/Clang or set MELT_CLANG to its executable path.".to_owned());
+        Err("Clang is missing and neither winget nor Chocolatey is available. Install LLVM/Clang or set MELT_CLANG to its executable path.".to_owned())
     }
 
     #[cfg(target_os = "macos")]
     {
-        return run_installer("brew", &["install", "llvm"]);
+        run_installer("brew", &["install", "llvm"])
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -132,7 +132,7 @@ fn install_clang() -> Result<(), String> {
         if command_exists("pacman") {
             return run_privileged_installer("pacman", &["-S", "--noconfirm", "clang"]);
         }
-        return Err("Clang is missing and Melt could not find apt-get, dnf, or pacman. Install LLVM/Clang with your system package manager or set MELT_CLANG.".to_owned());
+        Err("Clang is missing and Melt could not find apt-get, dnf, or pacman. Install LLVM/Clang with your system package manager or set MELT_CLANG.".to_owned())
     }
 }
 
