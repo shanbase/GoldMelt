@@ -229,6 +229,8 @@ fn compile(
         .arg(&executable);
     #[cfg(windows)]
     command.arg("-luser32");
+    #[cfg(not(windows))]
+    command.arg("-lm");
     if release {
         command.arg("-O2");
     } else {

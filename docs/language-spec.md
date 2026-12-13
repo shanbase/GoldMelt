@@ -82,6 +82,11 @@ These functions are available in every module without imports; names matching th
 | `chr` | `(code: i64) -> str` | Encode a Unicode code point as UTF-8 |
 | `read_file` / `write_file` / `append_file` | `(path: str, ...) -> str / bool` | File I/O; reads return empty on failure |
 | `rand_f64` / `rand_i64` / `rand_seed` | `() -> f64`, `(bound: i64) -> i64`, `(seed: i64)` | Deterministic randomness |
+| `sqrt` `sin` `cos` `tan` `asin` `acos` `atan` `ln` `log2` `log10` `floor` `ceil` `round` `trunc` `exp` `tanh` `sigmoid` | `(x: f64) -> f64` | libm math functions (`sigmoid` = `1/(1+e^-x)`) |
+| `pow` `atan2` `fmod` | `(x: f64, y: f64) -> f64` | Two-argument math functions |
+| `abs` | `(x: i64 or f64) -> same` | Absolute value |
+| `min` `max` | `(a: T, b: T) -> T` | Smaller/larger of two `i64` or `f64` values |
+| `clamp` | `(value: T, lower: T, upper: T) -> T` | Restrict to inclusive bounds (`i64` or `f64`) |
 
 Names beginning with `__gold` are reserved for Melt intrinsics such as `__gold_time_seconds` and the `__gold_window_*` dialog functions; third-party code should not call them directly.
 

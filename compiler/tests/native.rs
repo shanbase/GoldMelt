@@ -381,6 +381,38 @@ fn compiles_and_runs_the_regression_training_example() {
 }
 
 #[test]
+fn compiles_and_runs_the_xor_neural_network_example() {
+    let root = workspace();
+    let dir = temporary_dir();
+    let executable = dir.join(if cfg!(windows) {
+        "xor.exe"
+    } else {
+        "xor"
+    });
+    let build = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .current_dir(&root)
+        .args([
+            "build",
+            root.join("examples/xor.gold").to_str().unwrap(),
+            "-o",
+            executable.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "xor example failed to build: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&executable).output().unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8(run.stdout).unwrap();
+    assert!(stdout.contains("4/4 correct"), "{stdout}");
+    assert!(stdout.contains("XOR learned:"), "{stdout}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn rejects_use_of_a_moved_value() {
     let dir = temporary_dir();
     let source = dir.join("moved.gold");

@@ -9,6 +9,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #endif
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,6 +131,93 @@ void *__gold_chr(int64_t code) {
         text[4] = '\0';
     }
     return text;
+}
+
+/* Natural exponential and hyperbolic tangent for neural-network code. */
+double __gold_exp(double value) {
+    return exp(value);
+}
+
+double __gold_tanh(double value) {
+    return tanh(value);
+}
+
+/* Math builtins: thin wrappers over libm so Gold programs get the full
+ * C math library without dropping to FFI. */
+double __gold_sqrt(double value) {
+    return sqrt(value);
+}
+
+double __gold_sin(double value) {
+    return sin(value);
+}
+
+double __gold_cos(double value) {
+    return cos(value);
+}
+
+double __gold_tan(double value) {
+    return tan(value);
+}
+
+double __gold_asin(double value) {
+    return asin(value);
+}
+
+double __gold_acos(double value) {
+    return acos(value);
+}
+
+double __gold_atan(double value) {
+    return atan(value);
+}
+
+double __gold_atan2(double y, double x) {
+    return atan2(y, x);
+}
+
+double __gold_ln(double value) {
+    return log(value);
+}
+
+double __gold_log2(double value) {
+    return log2(value);
+}
+
+double __gold_log10(double value) {
+    return log10(value);
+}
+
+double __gold_floor(double value) {
+    return floor(value);
+}
+
+double __gold_ceil(double value) {
+    return ceil(value);
+}
+
+double __gold_round(double value) {
+    return round(value);
+}
+
+double __gold_trunc(double value) {
+    return trunc(value);
+}
+
+double __gold_fabs(double value) {
+    return fabs(value);
+}
+
+double __gold_pow(double base, double exponent) {
+    return pow(base, exponent);
+}
+
+double __gold_fmod(double left, double right) {
+    return fmod(left, right);
+}
+
+double __gold_sigmoid(double value) {
+    return 1.0 / (1.0 + exp(-value));
 }
 
 /* Format an i64 as a managed decimal string. */

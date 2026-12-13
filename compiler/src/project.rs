@@ -395,6 +395,7 @@ fn standard_package(name: &str) -> Option<&'static str> {
         "gtensor" => Some(include_str!("../../packages/gtensor/src/lib.gold")),
         "gtext" => Some(include_str!("../../packages/gtext/src/lib.gold")),
         "gfile" => Some(include_str!("../../packages/gfile/src/lib.gold")),
+        "gnn" => Some(include_str!("../../packages/gnn/src/lib.gold")),
         _ => None,
     }
 }

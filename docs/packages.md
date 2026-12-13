@@ -14,8 +14,13 @@ Scalar math helpers. Integer operations use `i64`; floating-point operations use
 | `clamp_i64` | `(value: i64, lower: i64, upper: i64) -> i64` | Restricts a value to the inclusive bounds |
 | `abs_f64` | `(value: f64) -> f64` | Absolute value |
 | `lerp` | `(start: f64, finish: f64, amount: f64) -> f64` | Linear interpolation; `amount` is not restricted to 0 through 1 |
+| `relu` / `relu_grad` | `(value: f64) -> f64` | Rectified linear unit and its derivative |
+| `softmax` | `(logits: [f64]) -> [f64]` | Stable softmax (max-subtracted) probability vector |
+| `normalize` | `(vector: [f64]) -> [f64]` | Scale to unit L2 length; zero vector returned unchanged |
+| `mse` | `(predicted: [f64], target: [f64]) -> f64` | Mean squared error |
+| `mse_grad` | `(predicted: [f64], target: [f64], grad: [f64])` | Accumulates `2*(pred-target)/n` into `grad` |
 
-Example: `gmath.clamp_i64(-5, 0, 10)` returns `0`.
+Example: `gmath.clamp_i64(-5, 0, 10)` returns `0`. For everyday math prefer the builtins (`sqrt`, `pow`, `min`, `clamp`, ...); `gmath` covers the helpers that need Gold code, like `softmax` and `normalize`.
 
 ## `gstats`
 
@@ -172,6 +177,20 @@ Line-oriented file helpers built on the `read_file`/`write_file`/`append_file` b
 | `write_lines` | `(path: str, lines: [str]) -> bool` | Write lines with `\n` separators |
 | `append_lines` | `(path: str, lines: [str]) -> bool` | Append lines to a file |
 
+## `gnn`
+
+Dense (fully-connected) neural-network layers on flat row-major `[f64]` arrays: `w[j * in_dim + i]` connects input `i` to output `j`. Activation codes: `0` = linear, `1` = tanh, `2` = sigmoid, `3` = relu. See `examples/xor.gold` for a complete two-layer trainer.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `act_forward` / `act_backward` | `(code: i64, z/pre-activation: f64, ...) -> f64` | Apply activation or its derivative |
+| `zero_f64` | `(values: [f64])` | Fill an array with `0.0` |
+| `dense_forward_into` | `(x, w, b, in_dim, out_dim, act, out, z)` | Forward pass into caller buffers (post- and pre-activation) |
+| `dense_forward` | `(x, w, b, in_dim, out_dim, act) -> [f64]` | Forward pass returning a fresh vector |
+| `dense_backward` | `(dout, x, z, h, w, in_dim, out_dim, act, gw, gb, dx)` | Accumulate weight/bias grads into `gw`/`gb`, write `dx` |
+| `sgd_step` | `(param: [f64], grad: [f64], lr: f64)` | `param -= lr * grad` elementwise |
+| `init_weights` | `(w: [f64], in_dim: i64)` | He-style uniform init, `sqrt(2/in_dim)` scale |
+
 ## Importing
 
 ```gold
@@ -187,6 +206,7 @@ import grand
 import gtensor
 import gtext
 import gfile
+import gnn
 
 fn main():
     gterm.say("Gold statistics")

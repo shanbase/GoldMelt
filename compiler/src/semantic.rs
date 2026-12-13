@@ -59,7 +59,8 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
                 | "rand_f64"
                 | "rand_i64"
                 | "rand_seed"
-        ) {
+        ) || math_builtin(&function.name).is_some()
+        {
             return Err(error(
                 "E0234",
                 format!("function name `{}` conflicts with a builtin", function.name),
@@ -826,6 +827,47 @@ fn expression_type(
                 )?;
                 return Ok(Type::Unit);
             }
+            if let Some((arity, numeric)) = math_builtin(name) {
+                if arguments.len() != arity {
+                    return Err(error(
+                        "E0227",
+                        format!(
+                            "`{name}` expects {arity} argument(s), found {}",
+                            arguments.len()
+                        ),
+                        expression.span,
+                        None,
+                    ));
+                }
+                if numeric {
+                    let ty =
+                        expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
+                    if !matches!(ty, Type::I64 | Type::F64) {
+                        return Err(error(
+                            "E0235",
+                            format!("`{name}` expects i64 or f64, found `{}`", ty.source_name()),
+                            arguments[0].span,
+                            None,
+                        ));
+                    }
+                    for argument in &arguments[1..] {
+                        expect_type(
+                            ty,
+                            expression_type(argument, names, functions, moved, borrowed, false)?,
+                            argument.span,
+                        )?;
+                    }
+                    return Ok(ty);
+                }
+                for argument in arguments {
+                    expect_type(
+                        Type::F64,
+                        expression_type(argument, names, functions, moved, borrowed, false)?,
+                        argument.span,
+                    )?;
+                }
+                return Ok(Type::F64);
+            }
             if name == "clone" {
                 if arguments.len() != 1 {
                     return Err(error(
@@ -884,6 +926,21 @@ fn expression_type(
 /// Types whose values own heap memory and therefore move instead of copy.
 fn managed(ty: Type) -> bool {
     matches!(ty, Type::Str) || ty.array_element().is_some()
+}
+
+/// Math builtins. Returns `(arity, numeric)` where `numeric` marks the
+/// generic i64/f64 operations (`abs`, `min`, `max`, `clamp`) as opposed to
+/// the f64-only libm wrappers.
+fn math_builtin(name: &str) -> Option<(usize, bool)> {
+    Some(match name {
+        "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln" | "log2" | "log10"
+        | "floor" | "ceil" | "round" | "trunc" | "exp" | "tanh" | "sigmoid" => (1, false),
+        "pow" | "atan2" | "fmod" => (2, false),
+        "abs" => (1, true),
+        "min" | "max" => (2, true),
+        "clamp" => (3, true),
+        _ => return None,
+    })
 }
 
 /// Map the `new_*` builtins to the array type they construct.
