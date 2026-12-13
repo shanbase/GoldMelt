@@ -47,7 +47,8 @@ fn compile_and_run(example: &str, expected: &str) {
     );
     let run = Command::new(&executable).output().unwrap();
     assert!(run.status.success());
-    assert_eq!(String::from_utf8(run.stdout).unwrap(), expected);
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, expected);
     fs::remove_dir_all(dir).unwrap();
 }
 
