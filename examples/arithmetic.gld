@@ -4,3 +4,5 @@ fn add(a: i64, b: i64) -> i64:
 fn main():
     result: i64 = add(10, 20)
     print(result)
+    ratio: f64 = 2.5 + 3.5
+    print(ratio)

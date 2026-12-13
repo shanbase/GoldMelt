@@ -54,15 +54,36 @@ fn compile_and_run(example: &str, expected: &str) {
 
 #[test]
 fn compiles_and_runs_hello_as_a_native_program() {
-    compile_and_run("examples/hello.gld", "Welcome to Gold\n");
+    compile_and_run("examples/hello.gld", "Welcome to Gold 🌟\n");
 }
 
 #[test]
 fn compiles_calls_and_arithmetic_as_a_native_program() {
-    compile_and_run("examples/arithmetic.gld", "30\n");
+    compile_and_run("examples/arithmetic.gld", "30\n6\n");
 }
 
 #[test]
 fn compiles_and_runs_a_mutating_loop() {
     compile_and_run("examples/countdown.gld", "3\n2\n1\n");
+}
+
+#[test]
+fn compiles_conditionals_and_returns_from_both_branches() {
+    compile_and_run("examples/branches.gld", "8\nlarger\n");
+}
+
+#[test]
+fn reports_type_errors_with_source_context() {
+    let dir = temporary_dir();
+    let source = dir.join("invalid.gld");
+    fs::write(&source, "fn main():\n    count: i64 = \"oops\"\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args(["check", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostic.contains("type mismatch"), "{diagnostic}");
+    assert!(diagnostic.contains("invalid.gld:2"), "{diagnostic}");
+    fs::remove_dir_all(dir).unwrap();
 }

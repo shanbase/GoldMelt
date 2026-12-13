@@ -135,7 +135,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             }
             let span = Span {
                 line: line_no,
-                column: offset + 1,
+                column: line[..offset].chars().count() + 1,
             };
             let start = offset;
             let kind = if ch.is_ascii_alphabetic() || ch == '_' {
@@ -188,8 +188,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 let mut value = String::new();
                 let mut closed = false;
                 while offset < bytes.len() {
-                    let next = bytes[offset] as char;
-                    offset += 1;
+                    let next = line[offset..]
+                        .chars()
+                        .next()
+                        .expect("offset is within the line");
+                    offset += next.len_utf8();
                     if next == '"' {
                         closed = true;
                         break;
