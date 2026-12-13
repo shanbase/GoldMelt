@@ -1,0 +1,39 @@
+import grand
+import gtext
+
+fn main():
+    # Dynamically sized arrays replace literals for computed data.
+    scores: [f64] = new_f64(4)
+    for index in 0..4:
+        scores[index] = to_f64(index * index)
+    print(scores[3])
+    print(len(scores))
+
+    # [str] arrays start empty and accept owned strings.
+    labels: [str] = new_str(2)
+    labels[0] = "first"
+    labels[1] = "second"
+    print(labels[1])
+
+    # Strings index bytes and support len/substr/chr/to_str.
+    word: str = "Melt"
+    print(len(word))
+    print(word[0])
+    print(substr(word, 1, 3))
+    print(chr(33))
+    print(to_str(2024))
+    print(to_str(1.5))
+
+    # Deterministic randomness.
+    grand.seed(11)
+    roll: i64 = grand.below(6) + 1
+    print(roll >= 1 and roll <= 6)
+    grand.fill_f64(scores, 0.0, 1.0)
+    print(scores[0] >= 0.0 and scores[0] < 1.0)
+
+    # Text processing over file contents.
+    names: [str] = gtext.split_words("  Ada Lovelace  ")
+    print(len(names))
+    print(gtext.upper(names[0]))
+    print(gtext.trim("  padded  "))
+    print(gtext.contains("gold compiler", "comp"))

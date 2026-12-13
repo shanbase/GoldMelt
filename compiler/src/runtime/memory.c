@@ -67,6 +67,37 @@ void *__gold_str_alloc(int64_t size) {
 }
 
 /*
+ * Allocate a managed array with `count` elements. `element_size` is the
+ * stride in bytes (8 for i64/f64/str, 1 for bool) and `fill_strings` asks
+ * for [str] arrays whose elements start as pointers to a shared empty
+ * literal, which __gold_drop knows not to free. Scalar elements are zeroed.
+ * Returns the usual array header: [i64 count][ptr data][elements].
+ */
+void *__gold_array_new(int64_t count, int64_t element_size, int64_t fill_strings) {
+    if (count < 0) {
+        abort();
+    }
+    char *base = (char *)malloc(16 + (size_t)count * (size_t)element_size);
+    if (!base) {
+        abort();
+    }
+    *(int64_t *)base = count;
+    void *data = base + 16;
+    *(void **)(base + 8) = data;
+    if (fill_strings) {
+        /* Sixteen zero bytes precede the text so the empty literal is never
+         * mistaken for a heap string by gold_is_heap_string. */
+        static const unsigned char empty[32] = {0};
+        for (int64_t index = 0; index < count; index++) {
+            ((void **)data)[index] = (void *)(empty + 16);
+        }
+    } else {
+        memset(data, 0, (size_t)count * (size_t)element_size);
+    }
+    return base;
+}
+
+/*
  * Deep-copy a managed value. Scalars never reach this function; callers
  * return them unchanged. Arrays copy their header and elements, fixing the
  * interior data pointer, and [str] arrays clone each element recursively.

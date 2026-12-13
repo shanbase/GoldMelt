@@ -391,6 +391,10 @@ fn standard_package(name: &str) -> Option<&'static str> {
         "garray" => Some(include_str!("../../packages/garray/src/lib.gold")),
         "gwindow" => Some(include_str!("../../packages/gwindow/src/lib.gold")),
         "gtime" => Some(include_str!("../../packages/gtime/src/lib.gold")),
+        "grand" => Some(include_str!("../../packages/grand/src/lib.gold")),
+        "gtensor" => Some(include_str!("../../packages/gtensor/src/lib.gold")),
+        "gtext" => Some(include_str!("../../packages/gtext/src/lib.gold")),
+        "gfile" => Some(include_str!("../../packages/gfile/src/lib.gold")),
         _ => None,
     }
 }
@@ -408,7 +412,7 @@ fn location_key(location: &ModuleLocation) -> String {
     }
 }
 
-fn package_entry(root: &Path) -> Result<PathBuf, String> {
+pub fn package_entry(root: &Path) -> Result<PathBuf, String> {
     let manifest_path = root.join(MANIFEST_FILE);
     if !manifest_path.is_file() {
         return Err(format!(
@@ -561,9 +565,11 @@ pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), Mel
     } else {
         std::env::current_dir()?.join(dependency_path)
     };
-    let absolute_dependency = absolute_dependency.canonicalize().map_err(|error| {
+    // std::path::absolute avoids the \\?\ verbatim prefix that
+    // canonicalize produces on Windows, keeping stored paths readable.
+    let absolute_dependency = std::path::absolute(&absolute_dependency).map_err(|error| {
         MeltError::Io(format!(
-            "could not find dependency {}: {error}",
+            "could not resolve dependency {}: {error}",
             dependency_path.display()
         ))
     })?;
@@ -588,6 +594,36 @@ pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), Mel
         .as_table_mut()
         .ok_or_else(|| MeltError::Io("[dependencies] must be a TOML table".to_owned()))?;
     dependencies.insert(name.to_owned(), toml::Value::Table(specification));
+    fs::write(
+        &manifest_path,
+        toml::to_string_pretty(&value)
+            .map_err(|error| MeltError::Io(format!("could not write Gold manifest: {error}")))?,
+    )?;
+    Ok(())
+}
+
+/// Remove a path dependency from the nearest Gold.toml. The dependency's
+/// files are left in place; only the manifest entry is dropped.
+pub fn remove_path_dependency(name: &str) -> Result<(), MeltError> {
+    let manifest_path = find_manifest(None)
+        .ok_or_else(|| MeltError::Io(format!("no {MANIFEST_FILE} found; run `melt init` first")))?;
+    let text = fs::read_to_string(&manifest_path)?;
+    let mut value: toml::Value = text.parse().map_err(|error| {
+        MeltError::Io(format!(
+            "invalid Gold manifest {}: {error}",
+            manifest_path.display()
+        ))
+    })?;
+    let removed = value
+        .get_mut("dependencies")
+        .and_then(toml::Value::as_table_mut)
+        .is_some_and(|dependencies| dependencies.remove(name).is_some());
+    if !removed {
+        return Err(MeltError::Io(format!(
+            "no dependency named `{name}` in {}",
+            manifest_path.display()
+        )));
+    }
     fs::write(
         &manifest_path,
         toml::to_string_pretty(&value)

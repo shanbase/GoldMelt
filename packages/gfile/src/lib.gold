@@ -1,0 +1,46 @@
+# Line-oriented file helpers built on read_file/write_file/append_file.
+# Missing files read as an empty string, which yields zero lines.
+
+fn read_lines(path: str) -> [str]:
+    text: str = read_file(path)
+    count: i64 = 0
+    index: i64 = 0
+    while index < len(text):
+        count = count + 1
+        while index < len(text) and text[index] != 10:
+            index = index + 1
+        index = index + 1
+    lines: [str] = new_str(count)
+    slot: i64 = 0
+    start: i64 = 0
+    end: i64 = 0
+    index = 0
+    while index < len(text):
+        if text[index] == 10:
+            end = index
+            if end > start and text[end - 1] == 13:
+                end = end - 1
+            lines[slot] = substr(text, start, end - start)
+            slot = slot + 1
+            index = index + 1
+            start = index
+        else:
+            index = index + 1
+    if start < len(text):
+        end = len(text)
+        if text[end - 1] == 13:
+            end = end - 1
+        lines[slot] = substr(text, start, end - start)
+    return lines
+
+fn write_lines(path: str, lines: [str]) -> bool:
+    text: str = ""
+    for index in 0..len(lines):
+        text = text + lines[index] + "\n"
+    return write_file(path, text)
+
+fn append_lines(path: str, lines: [str]) -> bool:
+    text: str = ""
+    for index in 0..len(lines):
+        text = text + lines[index] + "\n"
+    return append_file(path, text)

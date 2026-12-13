@@ -43,7 +43,9 @@ Builds report module loading, type checking, LLVM IR generation, Clang version, 
 melt add geom --path ../geom
 ```
 
-The package must contain a `Gold.toml` manifest and `src/lib.gold`. Melt records a relative dependency path in the current project's manifest. Import its functions with `import geom` and call `geom.function(...)`. See [package authoring](package-authoring.md) for the complete layout and rules. Bundled `gmath`, `gstats`, and `gterm` are available without `melt add`.
+The package must contain a `Gold.toml` manifest and `src/lib.gold`. Melt records a relative dependency path in the current project's manifest. Import its functions with `import geom` and call `geom.function(...)`. See [package authoring](package-authoring.md) for the complete layout and rules. Bundled packages such as `gmath`, `garray`, `gtext`, and `gtime` are available without `melt add`.
+
+For packages from Git or a shared cache, use [Forge](forge.md): `forge install name --git URL` fetches into `~/.forge/packages`, and `forge add name` vendors it into the project and updates `Gold.toml`.
 
 ## GitHub Actions
 

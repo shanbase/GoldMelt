@@ -202,6 +202,57 @@ fn initializes_a_project_adds_a_package_and_runs_its_entry_point() {
 }
 
 #[test]
+fn forge_add_vendors_a_package_and_melt_runs_it() {
+    let root = workspace();
+    let dir = temporary_dir();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let forge = env!("CARGO_BIN_EXE_forge");
+    let init = Command::new(compiler)
+        .args(["init", dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+
+    fs::write(
+        dir.join("src/main.gold"),
+        "import localmath\n\nfn main():\n    print(localmath.double_square(5))\n",
+    )
+    .unwrap();
+    let add = Command::new(forge)
+        .current_dir(&dir)
+        .args([
+            "add",
+            "localmath",
+            "--path",
+            root.join("examples/localmath").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        add.status.success(),
+        "forge add failed: {}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+    assert!(dir.join("vendor/localmath/src/lib.gold").is_file());
+    let manifest = fs::read_to_string(dir.join("Gold.toml")).unwrap();
+    assert!(manifest.contains("vendor/localmath"), "{manifest}");
+
+    let run = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert!(stdout.ends_with("50\n"), "{stdout}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn melt_run_executes_a_built_native_binary_instead_of_reading_it_as_source() {
     let dir = temporary_dir();
     let source = dir.join("binary-run.gold");
@@ -278,6 +329,55 @@ fn compiles_and_runs_break_and_continue_in_nested_loops() {
         "examples/break_continue.gold",
         "1\n2\n4\n0\n1\n3\n1\n3\n1\n3\n1\n3\n",
     );
+}
+
+#[test]
+fn compiles_and_runs_dynamic_arrays_strings_and_randomness() {
+    compile_and_run(
+        "examples/dynamic.gold",
+        "9\n4\nsecond\n4\n77\nelt\n!\n2024\n1.5\n1\n1\n2\nADA\npadded\n1\n",
+    );
+}
+
+#[test]
+fn compiles_and_runs_the_regression_training_example() {
+    // Floating-point results can differ in the last digit across clang
+    // versions/platforms, so assert the program runs and learns rather
+    // than matching exact output.
+    let root = workspace();
+    let dir = temporary_dir();
+    let executable = dir.join(if cfg!(windows) {
+        "regression.exe"
+    } else {
+        "regression"
+    });
+    let build = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .current_dir(&root)
+        .args([
+            "build",
+            root.join("examples/regression.gold").to_str().unwrap(),
+            "-o",
+            executable.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "regression example failed to build: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&executable).output().unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8(run.stdout).unwrap();
+    let values: Vec<f64> = stdout
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect();
+    assert_eq!(values.len(), 3, "{stdout}");
+    // The true model is y = 3x + 7; a trained network should land near it.
+    assert!((values[0] - 3.0).abs() < 0.5, "weight off: {stdout}");
+    assert!((values[1] - 7.0).abs() < 2.0, "bias off: {stdout}");
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

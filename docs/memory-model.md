@@ -45,4 +45,4 @@ Drops are inserted at well-defined points: overwriting a variable or `[str]` ele
 - No leaks of managed values on normal control flow; every owner frees its object on overwrite, move-out, or scope exit.
 - No double-free: moves null the source, borrows never own, and each heap object has one owner.
 - No use-after-free: the compiler rejects use of moved values and borrows cannot outlive their call.
-- Arrays are still fixed-size literals with bounds-checked indexing; there are no references (`&T`), no destructors, and no interior mutability rules beyond what index assignment already allows. Sharing a large array across functions therefore requires `clone`, which copies it.
+- Arrays are dynamically sizable through the `new_*` builtins and support bounds-checked indexing and in-place element assignment; there are no references (`&T`), no destructors, and no interior mutability rules beyond what index assignment already allows. Sharing a large array across functions therefore requires `clone`, which copies it.

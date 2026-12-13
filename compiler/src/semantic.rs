@@ -41,7 +41,24 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
         }
         if matches!(
             function.name.as_str(),
-            "len" | "assert" | "to_f64" | "to_i64" | "clone"
+            "len"
+                | "assert"
+                | "to_f64"
+                | "to_i64"
+                | "clone"
+                | "new_i64"
+                | "new_f64"
+                | "new_bool"
+                | "new_str"
+                | "substr"
+                | "read_file"
+                | "write_file"
+                | "append_file"
+                | "chr"
+                | "to_str"
+                | "rand_f64"
+                | "rand_i64"
+                | "rand_seed"
         ) {
             return Err(error(
                 "E0234",
@@ -498,9 +515,19 @@ fn expression_type(
         }
         ExpressionKind::Index { array, index } => {
             let array_type = expression_type(array, names, functions, moved, borrowed, false)?;
-            let element_type = array_type
-                .array_element()
-                .ok_or_else(|| error("E0221", "indexing requires an array", array.span, None))?;
+            // Strings index bytes: s[i] yields the i64 value of one byte.
+            let element_type = if array_type == Type::Str {
+                Type::I64
+            } else {
+                array_type.array_element().ok_or_else(|| {
+                    error(
+                        "E0221",
+                        "indexing requires an array or string",
+                        array.span,
+                        None,
+                    )
+                })?
+            };
             expect_type(
                 Type::I64,
                 expression_type(index, names, functions, moved, borrowed, false)?,
@@ -610,15 +637,194 @@ fn expression_type(
                     ));
                 }
                 let ty = expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
-                if ty.array_element().is_some() {
+                if ty.array_element().is_some() || ty == Type::Str {
                     return Ok(Type::I64);
                 }
                 return Err(error(
                     "E0223",
-                    "`len` expects an array",
+                    "`len` expects an array or string",
                     arguments[0].span,
                     None,
                 ));
+            }
+            if let Some(array_type) = new_array_type(name) {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`{name}` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(array_type);
+            }
+            if name == "substr" {
+                if arguments.len() != 3 {
+                    return Err(error(
+                        "E0227",
+                        format!("`substr` expects 3 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::Str,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[1], names, functions, moved, borrowed, false)?,
+                    arguments[1].span,
+                )?;
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[2], names, functions, moved, borrowed, false)?,
+                    arguments[2].span,
+                )?;
+                return Ok(Type::Str);
+            }
+            if name == "read_file" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`read_file` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::Str,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::Str);
+            }
+            if name == "write_file" {
+                if arguments.len() != 2 {
+                    return Err(error(
+                        "E0227",
+                        format!(
+                            "`write_file` expects 2 arguments, found {}",
+                            arguments.len()
+                        ),
+                        expression.span,
+                        None,
+                    ));
+                }
+                for argument in arguments {
+                    expect_type(
+                        Type::Str,
+                        expression_type(argument, names, functions, moved, borrowed, false)?,
+                        argument.span,
+                    )?;
+                }
+                return Ok(Type::Bool);
+            }
+            if name == "append_file" {
+                if arguments.len() != 2 {
+                    return Err(error(
+                        "E0227",
+                        format!(
+                            "`append_file` expects 2 arguments, found {}",
+                            arguments.len()
+                        ),
+                        expression.span,
+                        None,
+                    ));
+                }
+                for argument in arguments {
+                    expect_type(
+                        Type::Str,
+                        expression_type(argument, names, functions, moved, borrowed, false)?,
+                        argument.span,
+                    )?;
+                }
+                return Ok(Type::Bool);
+            }
+            if name == "chr" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`chr` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::Str);
+            }
+            if name == "to_str" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`to_str` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let ty = expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
+                if !matches!(ty, Type::I64 | Type::F64) {
+                    return Err(error(
+                        "E0235",
+                        format!("`to_str` expects i64 or f64, found `{}`", ty.source_name()),
+                        arguments[0].span,
+                        None,
+                    ));
+                }
+                return Ok(Type::Str);
+            }
+            if name == "rand_f64" {
+                if !arguments.is_empty() {
+                    return Err(error(
+                        "E0227",
+                        "`rand_f64` expects no arguments",
+                        expression.span,
+                        None,
+                    ));
+                }
+                return Ok(Type::F64);
+            }
+            if name == "rand_i64" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`rand_i64` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::I64);
+            }
+            if name == "rand_seed" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`rand_seed` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::Unit);
             }
             if name == "clone" {
                 if arguments.len() != 1 {
@@ -678,6 +884,17 @@ fn expression_type(
 /// Types whose values own heap memory and therefore move instead of copy.
 fn managed(ty: Type) -> bool {
     matches!(ty, Type::Str) || ty.array_element().is_some()
+}
+
+/// Map the `new_*` builtins to the array type they construct.
+fn new_array_type(name: &str) -> Option<Type> {
+    match name {
+        "new_i64" => Some(Type::ArrayI64),
+        "new_f64" => Some(Type::ArrayF64),
+        "new_bool" => Some(Type::ArrayBool),
+        "new_str" => Some(Type::ArrayStr),
+        _ => None,
+    }
 }
 
 fn expect_type(expected: Type, found: Type, span: crate::lexer::Span) -> Result<(), Diagnostic> {

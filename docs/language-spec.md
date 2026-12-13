@@ -31,7 +31,9 @@ Bindings cannot shadow a name already visible in the current function scope. Var
 - `while expression:` repeats while its `bool` condition is true.
 - `break` exits the innermost `while` or `for` loop; `continue` skips to the next iteration. Both are only valid inside a loop body.
 - `for item in start..end:` iterates over integer values from `start` inclusive to `end` exclusive, increasing by one. Both bounds are evaluated once before the loop.
-- Array literals such as `[2, 4, 6]` infer their element type. Access elements with `values[index]`, update them with `values[index] = value`, and get the number of elements with `len(values)`. Arrays are zero-based and bounds-checked; an invalid index traps the native program.
+- Array literals such as `[2, 4, 6]` infer their element type. Access elements with `values[index]`, update them with `values[index] = value`, and get the number of elements with `len(values)`. Arrays are zero-based and bounds-checked; an invalid index traps the native program. Dynamically sized arrays come from the `new_i64`, `new_f64`, `new_bool`, and `new_str` builtins, which take an `i64` element count; `[str]` arrays start with empty strings.
+- Strings support byte indexing (`text[i]` yields the byte as `i64`), `len(text)`, `substr(text, start, count)`, `chr(code)`, and `to_str(number)`.
+- `read_file(path)` returns a file's contents as a string (empty when unreadable); `write_file(path, content)` and `append_file(path, content)` return `bool` success. `rand_f64()`, `rand_i64(bound)`, and `rand_seed(value)` provide deterministic randomness.
 - A function call may be used as a statement.
 - `assert(condition)` requires a `bool` and traps the native program if it is false.
 
@@ -64,8 +66,27 @@ Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. Concatenation al
 
 `str` and arrays own heap memory; scalars copy freely. Storing a managed value into a `let`, assignment, `return`, `[i] =`, or array literal *moves* it — the source becomes unusable (error `E0230`) until rebound. Call arguments *borrow*: the caller keeps ownership and the callee cannot move a managed parameter (errors `E0232`/`E0233`). Use `clone(x)` to deep-copy a string or array. See [memory-model.md](memory-model.md) for the full rules.
 
+## Built-in functions
+
+These functions are available in every module without imports; names matching them cannot be redefined.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `len` | `(array or str) -> i64` | Element count or string byte length |
+| `clone` | `(str or array) -> same type` | Deep copy of a managed value |
+| `assert` | `(condition: bool)` | Trap the program when false |
+| `to_f64` / `to_i64` | `(number) -> f64 / i64` | Explicit numeric conversion |
+| `to_str` | `(i64 or f64) -> str` | Format a number as text |
+| `new_i64` / `new_f64` / `new_bool` / `new_str` | `(count: i64) -> [T]` | Allocate a zeroed dynamic array |
+| `substr` | `(text: str, start: i64, count: i64) -> str` | Copy a byte range (clamped) |
+| `chr` | `(code: i64) -> str` | Encode a Unicode code point as UTF-8 |
+| `read_file` / `write_file` / `append_file` | `(path: str, ...) -> str / bool` | File I/O; reads return empty on failure |
+| `rand_f64` / `rand_i64` / `rand_seed` | `() -> f64`, `(bound: i64) -> i64`, `(seed: i64)` | Deterministic randomness |
+
+Names beginning with `__gold` are reserved for Melt intrinsics such as `__gold_time_seconds` and the `__gold_window_*` dialog functions; third-party code should not call them directly.
+
 ## Diagnostics and unsupported syntax
 
 Lexer, parser, import, and type-checking errors show an error code, file path, line, source text, caret, and help where available. Clang errors include the invoked compiler command and its output.
 
-Empty array literals, nested arrays, array resizing, structs, enums, methods, ranges as values, references (`&T`/`&mut T`), generics, pattern matching, concurrency, arbitrary native library bindings, and graphical window declarations are not accepted syntax in this version. Function names beginning with `__gold` are reserved for the Melt runtime.
+Empty array literals (`[]`), nested arrays, array resizing, structs, enums, methods, ranges as values, references (`&T`/`&mut T`), generics, pattern matching, concurrency, arbitrary native library bindings, and graphical window declarations are not accepted syntax in this version.

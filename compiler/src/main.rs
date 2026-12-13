@@ -7,16 +7,10 @@ use std::{
 
 use clap::{CommandFactory, Parser, Subcommand};
 
-mod ast;
-mod codegen;
-mod diagnostics;
-mod lexer;
-mod parser;
-mod project;
-mod semantic;
-mod toolchain;
+use melt::{codegen, diagnostics, project, semantic, toolchain};
 
 const MEMORY_RUNTIME: &str = include_str!("runtime/memory.c");
+const PLATFORM_RUNTIME: &str = include_str!("runtime/platform.c");
 
 #[derive(Parser)]
 #[command(
@@ -192,6 +186,8 @@ fn compile(
     fs::write(&ir_path, ir)?;
     let runtime_path = build_dir.join("gold_memory.c");
     fs::write(&runtime_path, MEMORY_RUNTIME)?;
+    let platform_path = build_dir.join("gold_platform.c");
+    fs::write(&platform_path, PLATFORM_RUNTIME)?;
     let executable = output.map(Path::to_path_buf).unwrap_or_else(|| {
         let name = if cfg!(windows) {
             format!("{}.exe", stem.to_string_lossy())
@@ -226,6 +222,7 @@ fn compile(
     command
         .arg(&ir_path)
         .arg(&runtime_path)
+        .arg(&platform_path)
         .arg("-o")
         .arg(&executable);
     #[cfg(windows)]
@@ -245,10 +242,11 @@ fn compile(
         let stderr = String::from_utf8_lossy(&result.stderr);
         let stdout = String::from_utf8_lossy(&result.stdout);
         return Err(diagnostics::MeltError::Backend(format!(
-            "command: {} {} {} -o {}\nexit status: {}\n{}{}",
+            "command: {} {} {} {} -o {}\nexit status: {}\n{}{}",
             clang.display(),
             ir_path.display(),
             runtime_path.display(),
+            platform_path.display(),
             executable.display(),
             result.status,
             stdout,

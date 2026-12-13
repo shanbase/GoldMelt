@@ -119,6 +119,59 @@ fn main():
     print(elapsed)
 ```
 
+## `grand`
+
+Deterministic pseudo-random helpers backed by the Melt runtime RNG (xorshift64*). The sequence is fixed until `seed` is called, which makes tests reproducible.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `seed` | `(value: i64)` | Seed the generator |
+| `next_f64` | `() -> f64` | Uniform float in `[0, 1)` |
+| `below` | `(bound: i64) -> i64` | Integer in `[0, bound)` |
+| `between` | `(low: i64, high: i64) -> i64` | Integer in `[low, high]` |
+| `range_f64` | `(low: f64, high: f64) -> f64` | Float in `[low, high)` |
+| `chance` | `(p: f64) -> bool` | True with probability `p` |
+| `next_bool` | `() -> bool` | Random boolean |
+| `fill_f64` | `(values: [f64], low: f64, high: f64)` | Fill an array with random floats |
+| `shuffle_i64` | `(values: [i64])` | Fisher–Yates shuffle in place |
+
+## `gtensor`
+
+Dense tensor helpers. Tensors are flat row-major `[f64]` arrays; pass dimensions explicitly because Gold arrays carry only a length.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `zeros_f64` | `(count: i64) -> [f64]` | New zeroed array |
+| `fill_f64` | `(values: [f64], value: f64)` | Set every element |
+| `identity_f64` | `(size: i64) -> [f64]` | `size x size` identity matrix |
+| `matmul` | `(a, rows_a, cols_a, b, cols_b) -> [f64]` | Matrix product `A * B` |
+| `transpose` | `(a, rows, cols) -> [f64]` | Transposed matrix |
+| `multiply` | `(a, b) -> [f64]` | Element-wise product |
+| `sum` | `(values: [f64]) -> f64` | Sum of elements |
+
+## `gtext`
+
+Byte-oriented text helpers for ASCII/UTF-8 strings. Indexing is by byte (`s[i]` yields an `i64`), and `substr` extracts pieces.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `upper` / `lower` | `(text: str) -> str` | ASCII case conversion |
+| `trim` | `(text: str) -> str` | Strip leading/trailing whitespace |
+| `contains` | `(haystack, needle: str) -> bool` | Substring search |
+| `starts_with` / `ends_with` | `(text, affix: str) -> bool` | Prefix/suffix check |
+| `split_words` | `(text: str) -> [str]` | Split on ASCII whitespace |
+| `to_int` | `(text: str) -> i64` | Parse a signed decimal integer |
+
+## `gfile`
+
+Line-oriented file helpers built on the `read_file`/`write_file`/`append_file` builtins. Missing files read as empty.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `read_lines` | `(path: str) -> [str]` | Read a file into lines (strips `\r`) |
+| `write_lines` | `(path: str, lines: [str]) -> bool` | Write lines with `\n` separators |
+| `append_lines` | `(path: str, lines: [str]) -> bool` | Append lines to a file |
+
 ## Importing
 
 ```gold
@@ -129,6 +182,11 @@ import gvec2 as vector
 import gunit
 import garray
 import gwindow
+import gtime
+import grand
+import gtensor
+import gtext
+import gfile
 
 fn main():
     gterm.say("Gold statistics")
@@ -144,4 +202,4 @@ Built-in package names are reserved for these embedded package sources. You can 
 
 ## Current limits
 
-`garray` supplies basic numerical array routines; it is smaller than NumPy and does not provide matrix broadcasting, views, or vectorized operators. `gwindow` provides message dialogs, not a full widget, layout, or event-loop toolkit like Tkinter. The package/import pipeline supports Gold source; arbitrary C/ABI libraries, package registries, and remote Git dependencies are not implemented in this version.
+`garray` supplies basic 1-D numerical routines and `gtensor` adds small dense matrix helpers; neither provides broadcasting, views, GPU offload, or vectorized operators, so large-scale numeric work is still limited. `gwindow` provides message dialogs, not a full widget, layout, or event-loop toolkit like Tkinter. The built-in packages cover local path dependencies; `forge` adds git and registry-free installs — arbitrary C/ABI libraries and remote package registries are still not implemented.

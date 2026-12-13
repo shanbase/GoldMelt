@@ -52,7 +52,7 @@ fn main():
     print(gstats.mean2(10.0, 14.0))
 ```
 
-The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, `gtime`, and `gwindow` as first-party packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). On Windows, `gwindow` opens native message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry and arbitrary native C/ABI bindings are not part of this release.
+The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, `gtime`, `grand`, `gtensor`, `gtext`, `gfile`, and `gwindow` as first-party packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). On Windows, `gwindow` opens native message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry and arbitrary native C/ABI bindings are not part of this release.
 
 ## Language
 
@@ -86,6 +86,7 @@ To compile without a local Rust or Clang setup, commit a `.gold` or `.gld` file 
 - [Gold language reference](docs/language-spec.md)
 - [Package catalog and API](docs/packages.md)
 - [Create and publish a Gold package](docs/package-authoring.md)
+- [Forge package manager](docs/forge.md)
 - [Compiler architecture](docs/compiler-architecture.md)
 - [Memory behavior](docs/memory-model.md)
 - [Implementation plan](Plan.md)
