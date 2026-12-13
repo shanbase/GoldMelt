@@ -345,6 +345,17 @@ fn expression_type(
             Ok(element_type)
         }
         ExpressionKind::Call { name, arguments } => {
+            if name == "__gold_time_seconds" {
+                if !arguments.is_empty() {
+                    return Err(error(
+                        "E0227",
+                        "`__gold_time_seconds` expects no arguments",
+                        expression.span,
+                        None,
+                    ));
+                }
+                return Ok(Type::F64);
+            }
             if name == "__gold_window_show" {
                 if arguments.len() != 3 {
                     return Err(error(

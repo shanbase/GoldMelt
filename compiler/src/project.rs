@@ -389,6 +389,7 @@ fn standard_package(name: &str) -> Option<&'static str> {
         "gunit" => Some(include_str!("../../packages/gunit/src/lib.gold")),
         "garray" => Some(include_str!("../../packages/garray/src/lib.gold")),
         "gwindow" => Some(include_str!("../../packages/gwindow/src/lib.gold")),
+        "gtime" => Some(include_str!("../../packages/gtime/src/lib.gold")),
         _ => None,
     }
 }

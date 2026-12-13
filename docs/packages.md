@@ -101,6 +101,24 @@ fn main():
         print("no")
 ```
 
+## `gtime`
+
+Monotonic timing for measuring elapsed durations. The clock value has no meaningful epoch; subtract two readings to get elapsed seconds.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `now_seconds` | `() -> f64` | Return the current monotonic clock reading in seconds |
+
+```gold
+import gtime
+
+fn main():
+    start: f64 = gtime.now_seconds()
+    # Work to measure goes here.
+    elapsed: f64 = gtime.now_seconds() - start
+    print(elapsed)
+```
+
 ## Importing
 
 ```gold
