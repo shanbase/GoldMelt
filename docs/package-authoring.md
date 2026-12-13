@@ -74,6 +74,8 @@ Melt recursively loads package dependencies, rejects import cycles and duplicate
 
 This release supports local directory paths only. A dependency uses `{ path = "..." }`; remote registries, remote Git URLs, version ranges, lockfiles, package publishing, native C libraries, and precompiled binary packages are not implemented. Packages must use syntax supported by the current Gold compiler. See [the language reference](language-spec.md) for types and syntax.
 
+Ordinary packages should be written entirely in Gold. Melt's first-party `gwindow` package uses compiler-provided host functions internally; names beginning with `__gold_` are reserved for Melt and are not a supported extension API for third-party packages.
+
 ## Package checklist
 
 - Keep the import name and manifest package name descriptive and valid as Gold identifiers (letters, digits, and underscores).

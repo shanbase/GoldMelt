@@ -345,6 +345,47 @@ fn expression_type(
             Ok(element_type)
         }
         ExpressionKind::Call { name, arguments } => {
+            if name == "__gold_window_show" {
+                if arguments.len() != 3 {
+                    return Err(error(
+                        "E0226",
+                        format!("`{name}` expects 3 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                for argument in &arguments[..2] {
+                    expect_type(
+                        Type::Str,
+                        expression_type(argument, names, functions)?,
+                        argument.span,
+                    )?;
+                }
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[2], names, functions)?,
+                    arguments[2].span,
+                )?;
+                return Ok(Type::Unit);
+            }
+            if name == "__gold_window_ask_yes_no" {
+                if arguments.len() != 2 {
+                    return Err(error(
+                        "E0227",
+                        format!("`{name}` expects 2 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                for argument in arguments {
+                    expect_type(
+                        Type::Str,
+                        expression_type(argument, names, functions)?,
+                        argument.span,
+                    )?;
+                }
+                return Ok(Type::Bool);
+            }
             if name == "assert" {
                 if arguments.len() != 1 {
                     return Err(error(

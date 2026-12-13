@@ -3,6 +3,8 @@ use std::{
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
+#[cfg(not(windows))]
+use std::{io::Write, process::Stdio};
 
 fn workspace() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -78,6 +80,69 @@ fn compiles_gold_extension_ranges_strings_and_standard_packages() {
         "examples/expanded.gold",
         "Gold package demo\nstrings can be compared\n0\n12\n5\n32\n8\n9\n3\n2\n14\n6\ncounting with a half-open range:\n1\n2\n3\n",
     );
+}
+
+#[test]
+fn compiles_and_links_the_native_window_package() {
+    let root = workspace();
+    let dir = temporary_dir();
+    let executable = dir.join(if cfg!(windows) {
+        "window-link.exe"
+    } else {
+        "window-link"
+    });
+    let build = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .current_dir(&root)
+        .args([
+            "build",
+            root.join("examples/window_link.gold").to_str().unwrap(),
+            "-o",
+            executable.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "window package did not link: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(not(windows))]
+#[test]
+fn window_package_uses_an_interactive_terminal_fallback() {
+    let root = workspace();
+    let dir = temporary_dir();
+    let executable = dir.join("window-cli");
+    let build = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .current_dir(&root)
+        .args([
+            "build",
+            root.join("examples/window.gold").to_str().unwrap(),
+            "-o",
+            executable.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "window package failed to build: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut child = Command::new(&executable)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap(),
+        "Gold: The gwindow package is ready.\nConfirm: Continue with the example? [y/N] yes\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

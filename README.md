@@ -52,7 +52,7 @@ fn main():
     print(gstats.mean2(10.0, 14.0))
 ```
 
-The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, and `garray` as first-party Gold packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). External packages currently use local paths; a network registry and native C/ABI bindings are not part of this release.
+The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, and `gwindow` as first-party packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). On Windows, `gwindow` opens native message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry and arbitrary native C/ABI bindings are not part of this release.
 
 ## Language
 

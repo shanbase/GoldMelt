@@ -1,0 +1,15 @@
+# Small native dialogs on Windows and interactive terminal equivalents elsewhere.
+fn show_message(title: str, message: str):
+    __gold_window_show(title, message, 0)
+
+fn show_info(title: str, message: str):
+    __gold_window_show(title, message, 64)
+
+fn show_warning(title: str, message: str):
+    __gold_window_show(title, message, 48)
+
+fn show_error(title: str, message: str):
+    __gold_window_show(title, message, 16)
+
+fn ask_yes_no(title: str, message: str) -> bool:
+    return __gold_window_ask_yes_no(title, message)

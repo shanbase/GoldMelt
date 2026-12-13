@@ -1,0 +1,8 @@
+import gwindow
+
+fn main():
+    gwindow.show_info("Gold", "The gwindow package is ready.")
+    if gwindow.ask_yes_no("Confirm", "Continue with the example?"):
+        print("yes")
+    else:
+        print("no")

@@ -220,6 +220,8 @@ fn compile(
     println!("      {clang_version}");
     let mut command = Command::new(&clang);
     command.arg(&ir_path).arg("-o").arg(&executable);
+    #[cfg(windows)]
+    command.arg("-luser32");
     if release {
         command.arg("-O2");
     } else {

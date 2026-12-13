@@ -1,0 +1,4 @@
+import gwindow
+
+fn main():
+    print("gwindow native backend linked")

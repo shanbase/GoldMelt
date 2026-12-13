@@ -76,6 +76,31 @@ Numeric operations over mutable, zero-based `[i64]` and `[f64]` arrays. `len(arr
 | `scale_f64` | `(values: [f64], factor: f64)` | Multiply each element in place |
 | `max_i64` | `(values: [i64]) -> i64` | Largest integer element |
 
+## `gwindow`
+
+Simple native dialogs for small desktop programs. On Windows, Melt uses the native Windows message box API. On Linux and macOS, the same functions use terminal output; `ask_yes_no` reads one character and accepts `y` or `Y`.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `show_message` | `(title: str, message: str)` | Show a plain message |
+| `show_info` | `(title: str, message: str)` | Show an informational message |
+| `show_warning` | `(title: str, message: str)` | Show a warning |
+| `show_error` | `(title: str, message: str)` | Show an error |
+| `ask_yes_no` | `(title: str, message: str) -> bool` | Return `true` only when the user selects Yes or enters `y`/`Y` |
+
+Example:
+
+```gold
+import gwindow
+
+fn main():
+    gwindow.show_info("Gold", "Hello from a native dialog.")
+    if gwindow.ask_yes_no("Confirm", "Continue?"):
+        print("yes")
+    else:
+        print("no")
+```
+
 ## Importing
 
 ```gold
@@ -85,6 +110,7 @@ import gterm
 import gvec2 as vector
 import gunit
 import garray
+import gwindow
 
 fn main():
     gterm.say("Gold statistics")
@@ -100,4 +126,4 @@ Built-in package names are reserved for these embedded package sources. You can 
 
 ## Current limits
 
-`garray` supplies basic numerical array routines; it is smaller than NumPy and does not provide matrix broadcasting, views, or vectorized operators. There is no full Tkinter-style widget/event toolkit yet. The package/import pipeline supports Gold source; arbitrary C/ABI libraries, package registries, and remote Git dependencies are not implemented in this version.
+`garray` supplies basic numerical array routines; it is smaller than NumPy and does not provide matrix broadcasting, views, or vectorized operators. `gwindow` provides message dialogs, not a full widget, layout, or event-loop toolkit like Tkinter. The package/import pipeline supports Gold source; arbitrary C/ABI libraries, package registries, and remote Git dependencies are not implemented in this version.
