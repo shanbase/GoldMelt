@@ -204,7 +204,11 @@ impl Module {
                         }
                         Type::Str => (b"%s\n\0".to_vec(), "ptr", value.repr),
                         Type::Unit => {
-                            return Err(error("E0301", "cannot print a unit value", statement.span));
+                            return Err(error(
+                                "E0301",
+                                "cannot print a unit value",
+                                statement.span,
+                            ));
                         }
                     };
                     let index = self.global(fmt);
