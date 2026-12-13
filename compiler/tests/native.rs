@@ -384,11 +384,7 @@ fn compiles_and_runs_the_regression_training_example() {
 fn compiles_and_runs_the_xor_neural_network_example() {
     let root = workspace();
     let dir = temporary_dir();
-    let executable = dir.join(if cfg!(windows) {
-        "xor.exe"
-    } else {
-        "xor"
-    });
+    let executable = dir.join(if cfg!(windows) { "xor.exe" } else { "xor" });
     let build = Command::new(env!("CARGO_BIN_EXE_melt"))
         .current_dir(&root)
         .args([
