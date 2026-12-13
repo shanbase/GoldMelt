@@ -1,32 +1,64 @@
-# Gold subset specification (Melt 0.1)
+# Gold language reference
 
-This document specifies the syntax implemented by the initial Melt compiler. Syntax not listed here is rejected.
+This reference describes syntax accepted by Melt in this repository. The preferred file extension is `.gold`; `.gld` remains accepted for older source. Tabs are rejected for indentation. Indent with spaces consistently. Blank lines and `#` comments are ignored.
 
-## Source structure
+## Files, imports, and functions
 
-Files contain one or more function declarations. Indentation is significant and uses spaces; tabs are rejected. Blank lines and `#` line comments are ignored. A function is `fn name(parameter: type, ... ) -> type:` followed by an indented block. The return annotation may be omitted for `unit`. Exactly one `fn main():` with no parameters is required.
+A source file can start with zero or more package imports, followed by function declarations. Imports have the form `import package_name` or `import package_name as alias`. Calls to package functions use `alias.function(arguments)`. Imports are top-level and must appear before the first function.
 
-Supported types are `i64`, `f64`, `bool`, `str`, and `unit`. Integer literals are signed 64-bit values (unary `-` supplies the sign). Floating-point literals use decimal notation. Strings use double quotes and support newline, carriage-return, tab, quote, and backslash escapes.
+```gold
+import gmath as math
 
-## Statements
+fn main():
+    print(math.abs_i64(-4))
+```
 
-- `let name = expression` or `let name: type = expression`
-- `name: type = expression`
-- `name = expression` to update an existing variable
-- `return` in a unit function or `return expression` in a value-returning function
-- `print(expression)`
-- `if expression:` with an optional `else:` block
-- `while expression:`
-- A function call as an expression statement
+An imported function file may also import packages listed in its own `Gold.toml`. Sibling modules can be imported by name when they are named `name.gold` or `name/mod.gold`. All functions in an imported package are public; package privacy and selective imports are not implemented.
 
-Every non-unit function must return on every control path. Conditions must be `bool`. Bindings cannot shadow names already visible in the same lexical scope. Branch-local bindings are scoped to that branch.
+Function syntax is `fn name(parameter: type, ...) -> type:`. Omit the arrow and return type for `unit`. `main` must take no arguments and return `unit`. A value-returning function must return on every path. Calls may be recursive.
 
-## Expressions and semantics
+## Types and variables
 
-Expressions include literals, local names, parenthesized expressions, calls, unary `-` and `not`, arithmetic `+ - * / %`, comparisons `== != < <= > >=`, and boolean `and`/`or`. Precedence from low to high is `or`, `and`, equality, comparison, addition/subtraction, multiplication/division/remainder, then unary operators. Binary operators are left associative. Operand types must match. Arithmetic accepts `i64` and `f64`; comparisons accept matching numeric operands; equality accepts matching supported types.
+The built-in types are `i64`, `f64`, `bool`, `str`, and `unit`. Integer literals are signed 64-bit values. Floating point literals use decimal notation. There is no implicit conversion. Local bindings are mutable and can be declared with `let name = value`, `let name: type = value`, or `name: type = value`. Assign to an existing variable with `name = value`.
 
-`print` writes one line to standard output. Strings and booleans are supported along with numbers. Integer division truncates toward zero. Boolean `and`/`or` eagerly evaluate both operands. There is no implicit numeric conversion.
+Bindings cannot shadow a name already visible in the current function scope. Variables declared in a branch or loop body are local to that block. A `for` loop variable is an `i64` and is local to its loop body.
 
-## Not implemented
+## Statements and loops
 
-The syntax has no arrays, loops over ranges, structs, enums, imports, generics, methods, pattern matching, ownership or borrowing annotations, `Option`/`Result`, concurrency, or unsafe blocks. No memory-safety guarantee is made.
+- `return` returns from a unit function; `return expression` returns a value.
+- `print(expression)` writes a number, boolean, or string followed by a newline.
+- `if expression:` requires a `bool`; an optional `else:` supplies the other branch.
+- `while expression:` repeats while its `bool` condition is true.
+- `for item in start..end:` iterates over integer values from `start` inclusive to `end` exclusive, increasing by one. Both bounds are evaluated once before the loop.
+- A function call may be used as a statement.
+
+```gold
+fn sum_to(limit: i64) -> i64:
+    total: i64 = 0
+    for value in 0..limit:
+        total = total + value
+    return total
+```
+
+## Expressions and operators
+
+Literals include integers, floating-point values, booleans, and double-quoted strings. Names refer to local variables. Calls may be qualified with an imported package alias. Parentheses group expressions. Unary operators are `-` for numbers and `not` for booleans.
+
+| Operators | Meaning |
+| --- | --- |
+| `or` | Boolean disjunction |
+| `and` | Boolean conjunction |
+| `==`, `!=` | Equality for matching numbers, booleans, or strings |
+| `<`, `<=`, `>`, `>=` | Numeric comparison |
+| `+` | Numeric addition or string concatenation |
+| `-`, `*`, `/`, `%` | Numeric subtraction, multiplication, division, remainder |
+
+Precedence from low to high is `or`, `and`, equality, comparison, addition/subtraction, multiplication/division/remainder, then unary. Binary operators associate left to right. `and` and `or` eagerly evaluate both operands. Integer division truncates toward zero. String comparison is case-sensitive and compares UTF-8 text.
+
+Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. Concatenation allocates memory managed for the lifetime of the process; Melt does not yet provide ownership, garbage collection, or a memory-safety guarantee.
+
+## Diagnostics and unsupported syntax
+
+Lexer, parser, import, and type-checking errors show an error code, file path, line, source text, caret, and help where available. Clang errors include the invoked compiler command and its output.
+
+Arrays, structs, enums, methods, ranges as values, `break`/`continue`, generics, pattern matching, ownership, borrowing, concurrency, arbitrary native library bindings, and graphical windows are not accepted syntax in this version.

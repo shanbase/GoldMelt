@@ -1,7 +1,9 @@
 # Melt compiler architecture
 
-Melt is a Rust ahead-of-time compiler. Its pipeline is source loading, custom lexing (including indentation), recursive-descent parsing into a Gold AST, name and type checking, LLVM IR generation, and native linking through the Clang driver. The frontend modules do not depend on LLVM APIs. The backend emits textual LLVM IR, which Clang's LLVM toolchain optimizes and lowers for the host platform.
+Melt is a Rust ahead-of-time compiler. Its pipeline resolves source files and path dependencies, lexes indentation-sensitive Gold, parses it into an AST, rewrites imported function names into unique symbols, checks names and types across the combined program, emits textual LLVM IR, and invokes Clang to link a native executable. Frontend modules do not depend on LLVM APIs.
 
-The initial compiler accepts one `.gld` file and produces one native executable. `melt check` stops after semantic analysis; `melt build` emits an executable; `melt run` builds and launches that executable. Generated IR and outputs are placed under `.melt/build/` by default.
+`.gold` is the preferred source suffix; `.gld` remains accepted. `Gold.toml` describes project entry points and local path dependencies. Imported package functions are compiled into the consumer binary. The first-party `gmath`, `gstats`, `gterm`, `gvec2`, and `gunit` package source is embedded into Melt and also kept in `packages/` for inspection and local use.
 
-Clang is a build-time tool, not a source-language implementation or runtime interpreter. Cross compilation, target selection, object caching, separate IR optimization passes, and platform-specific packaging remain future work. LLVM IR uses opaque pointers, so Clang 16 or later is required.
+`melt check` stops after semantic analysis. `melt build` emits an executable and reports its stages and artifacts. `melt run` compiles and runs Gold source, or directly launches a non-Gold path as an executable. Generated IR and default executables are placed under `.melt/build/`.
+
+Clang is a build-time tool, not a source-language interpreter or runtime. Opaque pointer IR requires Clang 16 or later. Cross compilation, target selection, object caching, a package registry, native FFI, and platform-specific packaging remain future work.

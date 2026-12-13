@@ -2,7 +2,15 @@ use crate::lexer::Span;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
+    pub imports: Vec<Import>,
     pub functions: Vec<Function>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Import {
+    pub name: String,
+    pub alias: String,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +64,12 @@ pub enum StatementKind {
     },
     While {
         condition: Expression,
+        body: Vec<Statement>,
+    },
+    ForRange {
+        variable: String,
+        start: Expression,
+        end: Expression,
         body: Vec<Statement>,
     },
     Expr(Expression),

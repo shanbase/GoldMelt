@@ -1,5 +1,7 @@
-# Gold memory model status
+# Gold memory behavior
 
-The first Melt release has no ownership or borrowing checker. Local values are stored in compiler-generated stack slots; strings refer to static LLVM global constants. Gold code must not be described as memory-safe in this release. There is no garbage collector, but this fact alone does not establish memory safety.
+Melt does not implement ownership or borrowing checks, garbage collection, or a memory-safety guarantee. Local scalar variables use compiler-generated stack slots. String literals refer to static LLVM constants. String concatenation allocates a new buffer with the platform C runtime; the current compiler does not free these buffers before process exit.
 
-The planned memory model introduces ownership, immutable and mutable borrows, lifetime validation where needed, and data-race prevention before claiming memory safety. Those checks must be implemented and tested before the guarantee is made.
+Programs should keep concatenation of large strings in mind because these allocations remain live until the program exits. The absence of ownership rules and cleanup means Gold code must not be described as memory-safe.
+
+A future memory model needs explicit ownership, borrowing, collection or deterministic cleanup, and validation before any memory-safety guarantee can be made.

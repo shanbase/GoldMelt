@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: Repository-relative path to a committed .gld file
+        description: Repository-relative path to a committed .gold or .gld file
         required: true
-        default: examples/hello.gld
+        default: examples/expanded.gold
         type: string
       upload_executable:
         description: Upload the native executable as an Actions artifact
@@ -50,12 +50,17 @@ jobs:
           workspace="$(realpath -e "$GITHUB_WORKSPACE")"
           source_path="$(realpath -e "$GOLD_SOURCE")"
           case "$source_path" in
-            "$workspace"/*.gld) ;;
-            *) echo "Choose a committed .gld file inside the repository." >&2; exit 1 ;;
+            "$workspace"/*) ;;
+            *) echo "Choose a source file inside the repository." >&2; exit 1 ;;
+          esac
+          case "$source_path" in
+            *.gold|*.gld) ;;
+            *) echo "Choose a committed .gold or .gld file." >&2; exit 1 ;;
           esac
           test -f "$source_path"
           echo "GOLD_SOURCE_ABS=$source_path" >> "$GITHUB_ENV"
-          echo "PROGRAM_NAME=$(basename "$source_path" .gld)" >> "$GITHUB_ENV"
+          program_file="$(basename "$source_path")"
+          echo "PROGRAM_NAME=${program_file%.*}" >> "$GITHUB_ENV"
       - name: Validate source path on Windows
         if: runner.os == 'Windows'
         env:
@@ -64,8 +69,9 @@ jobs:
         run: |
           $workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE).TrimEnd('\') + '\'
           $sourcePath = (Resolve-Path -LiteralPath $env:GOLD_SOURCE -ErrorAction Stop).Path
-          if (!$sourcePath.StartsWith($workspace, [StringComparison]::OrdinalIgnoreCase) -or !$sourcePath.EndsWith('.gld', [StringComparison]::OrdinalIgnoreCase)) {
-            throw 'Choose a committed .gld file inside the repository.'
+          $isGoldSource = $sourcePath.EndsWith('.gold', [StringComparison]::OrdinalIgnoreCase) -or $sourcePath.EndsWith('.gld', [StringComparison]::OrdinalIgnoreCase)
+          if (!$sourcePath.StartsWith($workspace, [StringComparison]::OrdinalIgnoreCase) -or !$isGoldSource) {
+            throw 'Choose a committed .gold or .gld file inside the repository.'
           }
           "GOLD_SOURCE_ABS=$sourcePath" >> $env:GITHUB_ENV
           "PROGRAM_NAME=$([IO.Path]::GetFileNameWithoutExtension($sourcePath))" >> $env:GITHUB_ENV

@@ -2,6 +2,7 @@ use crate::diagnostics::Diagnostic;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
+    pub source_id: usize,
     pub line: usize,
     pub column: usize,
 }
@@ -21,10 +22,15 @@ pub enum Kind {
     True,
     False,
     In,
+    Import,
+    As,
+    For,
     LParen,
     RParen,
     Colon,
     Comma,
+    Dot,
+    DotDot,
     Arrow,
     Plus,
     Minus,
@@ -68,6 +74,10 @@ fn error(
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
+    lex_with_source_id(source, 0)
+}
+
+pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, Diagnostic> {
     let mut tokens = Vec::new();
     let mut indents = vec![0usize];
     for (line_index, line) in source.lines().enumerate() {
@@ -82,6 +92,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 "E0001",
                 "tabs are not allowed for indentation",
                 Span {
+                    source_id,
                     line: line_no,
                     column: offset + 1,
                 },
@@ -97,6 +108,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             tokens.push(Token {
                 kind: Kind::Indent,
                 span: Span {
+                    source_id,
                     line: line_no,
                     column: 1,
                 },
@@ -107,6 +119,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 tokens.push(Token {
                     kind: Kind::Dedent,
                     span: Span {
+                        source_id,
                         line: line_no,
                         column: offset + 1,
                     },
@@ -117,6 +130,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     "E0002",
                     "inconsistent indentation",
                     Span {
+                        source_id,
                         line: line_no,
                         column: offset + 1,
                     },
@@ -134,6 +148,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 break;
             }
             let span = Span {
+                source_id,
                 line: line_no,
                 column: line[..offset].chars().count() + 1,
             };
@@ -156,6 +171,9 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     "true" => Kind::True,
                     "false" => Kind::False,
                     "in" => Kind::In,
+                    "import" => Kind::Import,
+                    "as" => Kind::As,
+                    "for" => Kind::For,
                     "and" => Kind::And,
                     "or" => Kind::Or,
                     "not" => Kind::Not,
@@ -225,6 +243,11 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     ')' => Kind::RParen,
                     ':' => Kind::Colon,
                     ',' => Kind::Comma,
+                    '.' if bytes.get(offset) == Some(&b'.') => {
+                        offset += 1;
+                        Kind::DotDot
+                    }
+                    '.' => Kind::Dot,
                     '+' => Kind::Plus,
                     '-' if bytes.get(offset) == Some(&b'>') => {
                         offset += 1;
@@ -268,12 +291,14 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
         tokens.push(Token {
             kind: Kind::Newline,
             span: Span {
+                source_id,
                 line: line_no,
                 column: line.len() + 1,
             },
         });
     }
     let span = Span {
+        source_id,
         line: source.lines().count().max(1),
         column: 1,
     };

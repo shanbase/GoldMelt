@@ -6,7 +6,7 @@ use crate::lexer::Span;
 pub enum MeltError {
     #[error("{0}")]
     Io(String),
-    #[error("Clang rejected generated LLVM IR:\n{0}")]
+    #[error("Clang failed while linking the generated program:\n{0}")]
     Backend(String),
     #[error("compiled program exited with status {0}")]
     Child(i32),
@@ -61,4 +61,15 @@ pub fn render(path: &Path, source: &str, diagnostic: Diagnostic) -> MeltError {
         caret,
         help
     ))
+}
+
+pub fn render_source_files(
+    sources: &[crate::project::SourceFile],
+    diagnostic: Diagnostic,
+) -> MeltError {
+    if let Some(source) = sources.get(diagnostic.span.source_id) {
+        render(&source.path, &source.text, diagnostic)
+    } else {
+        MeltError::Io(diagnostic.to_string())
+    }
 }

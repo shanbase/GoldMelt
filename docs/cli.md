@@ -1,0 +1,33 @@
+# Melt command reference
+
+Run `melt --help` for command summaries and `melt COMMAND --help` for argument details. `melt --version` prints the compiler version. Source files use `.gold` (preferred) or `.gld` (legacy).
+
+## `melt init [DIRECTORY]`
+
+Create `Gold.toml` and `src/main.gold` in the given directory, or in the current directory when omitted. Melt refuses to replace an existing manifest.
+
+## `melt add NAME --path DIRECTORY`
+
+Add a local path dependency to the nearest `Gold.toml`. The directory must contain a valid `Gold.toml` and `src/lib.gold` (legacy `src/lib.gld` is accepted). The path is stored relative to the consuming manifest. Built-in package names (`gmath`, `gstats`, `gterm`, `gvec2`, `gunit`) are reserved and available without adding them.
+
+## `melt check [SOURCE]`
+
+Load modules and dependencies, parse, and type-check without invoking Clang or producing an executable. If `SOURCE` is omitted, use `package.entry` from the nearest `Gold.toml` in the current directory tree.
+
+## `melt build [SOURCE] [--release] [-o PATH]`
+
+Check and compile Gold source to a native executable. `--release` enables Clang `-O2`; the default uses `-O0 -g`. `-o` or `--output` sets the executable path. By default, Melt writes the executable and textual LLVM IR to `.melt/build/`.
+
+Build output reports source and function counts, each compilation stage, Clang version, elapsed time, and artifact paths. On a Clang failure, Melt prints the executed compiler command, exit status, and Clang output.
+
+## `melt run [SOURCE_OR_EXECUTABLE]`
+
+Compile and run a `.gold` or `.gld` source file. With no argument, use the project entry point. If the argument has a different extension, run it as an existing native executable; this includes `.melt/build/program.exe` on Windows.
+
+## `melt clean`
+
+Remove `.melt/` in the current working directory, including generated LLVM IR and native build outputs.
+
+## Project discovery
+
+When a command needs a project and no explicit source was provided, Melt searches the current directory and its parents for `Gold.toml`. `package.entry` is relative to that manifest. For an explicitly supplied source file, Melt also looks for the nearest parent manifest so its dependencies are available.

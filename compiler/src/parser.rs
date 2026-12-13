@@ -15,8 +15,23 @@ struct Parser {
 
 impl Parser {
     fn program(mut self) -> Result<Program, Diagnostic> {
+        let mut imports = Vec::new();
         let mut functions = Vec::new();
         self.skip_newlines();
+        while self.at(&Kind::Import) {
+            let span = self.advance().span;
+            let name = self.take_name("expected package name after `import`")?;
+            let alias = if self.consume(&Kind::As) {
+                self.take_name("expected import alias after `as`")?
+            } else {
+                name.rsplit('.').next().unwrap_or(&name).to_owned()
+            };
+            imports.push(Import { name, alias, span });
+            if !self.at(&Kind::Newline) && !self.at(&Kind::Eof) {
+                return Err(self.error("E0107", "unexpected token after import", None));
+            }
+            self.skip_newlines();
+        }
         while !self.at(&Kind::Eof) {
             functions.push(self.function()?);
             self.skip_newlines();
@@ -24,7 +39,7 @@ impl Parser {
         if functions.is_empty() {
             return Err(self.error("E0100", "expected at least one function", None));
         }
-        Ok(Program { functions })
+        Ok(Program { imports, functions })
     }
 
     fn function(&mut self) -> Result<Function, Diagnostic> {
@@ -175,6 +190,19 @@ impl Parser {
                 condition,
                 body: self.block()?,
             }
+        } else if self.consume(&Kind::For) {
+            let variable = self.take_name("expected loop variable after `for`")?;
+            self.expect(&Kind::In, "expected `in` after loop variable")?;
+            let start = self.expression(0)?;
+            self.expect(&Kind::DotDot, "expected `..` between range bounds")?;
+            let end = self.expression(0)?;
+            self.expect(&Kind::Colon, "expected `:` after range")?;
+            StatementKind::ForRange {
+                variable,
+                start,
+                end,
+                body: self.block()?,
+            }
         } else {
             let expression = self.expression(0)?;
             if let ExpressionKind::Call {
@@ -257,6 +285,11 @@ impl Parser {
             }
             Kind::Name(name) => {
                 self.advance();
+                let mut qualified_name = name;
+                while self.consume(&Kind::Dot) {
+                    qualified_name.push('.');
+                    qualified_name.push_str(&self.take_name("expected name after `.`")?);
+                }
                 if self.consume(&Kind::LParen) {
                     let mut arguments = Vec::new();
                     if !self.at(&Kind::RParen) {
@@ -268,9 +301,19 @@ impl Parser {
                         }
                     }
                     self.expect(&Kind::RParen, "expected `)` after arguments")?;
-                    ExpressionKind::Call { name, arguments }
+                    ExpressionKind::Call {
+                        name: qualified_name,
+                        arguments,
+                    }
                 } else {
-                    ExpressionKind::Name(name)
+                    if qualified_name.contains('.') {
+                        return Err(self.error(
+                            "E0108",
+                            "a package name must be followed by a function call",
+                            Some("write `package.function(...)`"),
+                        ));
+                    }
+                    ExpressionKind::Name(qualified_name)
                 }
             }
             Kind::LParen => {

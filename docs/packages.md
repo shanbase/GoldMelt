@@ -1,0 +1,86 @@
+# First-party Gold packages
+
+These packages are implemented in Gold source under [`packages/`](../packages/). Melt embeds the same source into its binary for built-in imports. Calls are type-checked and compiled into the program like local functions.
+
+## `gmath`
+
+Scalar math helpers. Integer operations use `i64`; floating-point operations use `f64`.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `abs_i64` | `(value: i64) -> i64` | Absolute value |
+| `min_i64` | `(left: i64, right: i64) -> i64` | Smaller integer |
+| `max_i64` | `(left: i64, right: i64) -> i64` | Larger integer |
+| `clamp_i64` | `(value: i64, lower: i64, upper: i64) -> i64` | Restricts a value to the inclusive bounds |
+| `abs_f64` | `(value: f64) -> f64` | Absolute value |
+| `lerp` | `(start: f64, finish: f64, amount: f64) -> f64` | Linear interpolation; `amount` is not restricted to 0 through 1 |
+
+Example: `gmath.clamp_i64(-5, 0, 10)` returns `0`.
+
+## `gstats`
+
+Small statistics helpers that take scalar samples. Gold does not have array or collection types yet, so these functions do not accept datasets.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `mean2` | `(first: f64, second: f64) -> f64` | Arithmetic mean of two values |
+| `median3` | `(first: f64, second: f64, third: f64) -> f64` | Middle of three values |
+| `percent` | `(part: f64, total: f64) -> f64` | `part / total * 100`; returns `0.0` when total is zero |
+
+## `gterm`
+
+Typed convenience functions for newline-terminated terminal output. These wrap Gold's `print` statement.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `say` | `(message: str)` | Print a string |
+| `show_i64` | `(value: i64)` | Print an integer |
+| `show_f64` | `(value: f64)` | Print a floating-point number |
+| `show_bool` | `(value: bool)` | Print a boolean (`0` or `1`) |
+| `blank_line` | `()` | Print an empty line |
+
+## `gvec2`
+
+Two-dimensional vector helpers use separate `f64` coordinates because Gold does not have tuple or array types yet. `length2` and `distance2` compute square roots with Newton iteration.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `dot2` | `(ax: f64, ay: f64, bx: f64, by: f64) -> f64` | Dot product |
+| `length_squared2` | `(x: f64, y: f64) -> f64` | Squared vector length |
+| `distance_squared2` | `(ax: f64, ay: f64, bx: f64, by: f64) -> f64` | Squared distance |
+| `length2` | `(x: f64, y: f64) -> f64` | Vector length |
+| `distance2` | `(ax: f64, ay: f64, bx: f64, by: f64) -> f64` | Distance between points |
+| `normalize_x2`, `normalize_y2` | `(x: f64, y: f64) -> f64` | X or Y coordinate of a unit vector; returns zero for the zero vector |
+
+## `gunit`
+
+Common scalar conversions. These helpers do not carry units in the type system.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `celsius_to_fahrenheit`, `fahrenheit_to_celsius` | `(value: f64) -> f64` | Temperature conversion |
+| `kilometers_to_miles`, `miles_to_kilometers` | `(value: f64) -> f64` | Distance conversion |
+| `degrees_to_radians`, `radians_to_degrees` | `(value: f64) -> f64` | Angle conversion |
+
+## Importing
+
+```gold
+import gmath as math
+import gstats
+import gterm
+import gvec2 as vector
+import gunit
+
+fn main():
+    gterm.say("Gold statistics")
+    print(math.abs_i64(-9))
+    print(gstats.mean2(3.0, 9.0))
+    print(vector.length2(3.0, 4.0))
+    print(gunit.celsius_to_fahrenheit(0.0))
+```
+
+Built-in package names are reserved for these embedded package sources. You can also inspect or copy the package directories and use them as local path dependencies.
+
+## Current limits
+
+There is no NumPy-like array package yet because Gold does not have collection types. `gvec2` provides scalar 2D helpers, not general arrays. There is no Tkinter-like native window package yet: `gterm` only writes to a terminal. The package/import pipeline supports pure Gold source; arbitrary C/ABI libraries, package registries, and remote Git dependencies are not implemented in this version.

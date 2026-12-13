@@ -1,0 +1,605 @@
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    ast::{self, Expression, ExpressionKind, Function, Program, Statement, StatementKind},
+    diagnostics::{self, Diagnostic, MeltError},
+    lexer, parser,
+};
+
+pub const MANIFEST_FILE: &str = "Gold.toml";
+
+#[derive(Debug, Clone)]
+pub struct SourceFile {
+    pub path: PathBuf,
+    pub text: String,
+}
+
+pub struct LoadedProgram {
+    pub program: Program,
+    pub sources: Vec<SourceFile>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Manifest {
+    pub root: PathBuf,
+    pub name: String,
+    pub entry: PathBuf,
+    pub dependencies: HashMap<String, PathBuf>,
+}
+
+#[derive(Clone)]
+struct ModuleLocation {
+    path: PathBuf,
+    package_root: Option<PathBuf>,
+    embedded_source: Option<&'static str>,
+}
+
+#[derive(Clone)]
+struct ModuleInfo {
+    prefix: String,
+}
+
+struct Loader {
+    sources: Vec<SourceFile>,
+    functions: Vec<Function>,
+    loaded: HashMap<String, ModuleInfo>,
+    active: HashSet<String>,
+    next_module_id: usize,
+}
+
+pub fn load_program(source_path: &Path) -> Result<LoadedProgram, MeltError> {
+    validate_source_extension(source_path)?;
+    let path = source_path.canonicalize().map_err(|error| {
+        MeltError::Io(format!(
+            "could not open source {}: {error}",
+            source_path.display()
+        ))
+    })?;
+    let manifest = find_manifest(path.parent())
+        .map(|manifest_path| read_manifest(&manifest_path))
+        .transpose()?;
+    let location = ModuleLocation {
+        path,
+        package_root: manifest.map(|manifest| manifest.root),
+        embedded_source: None,
+    };
+    let mut loader = Loader {
+        sources: Vec::new(),
+        functions: Vec::new(),
+        loaded: HashMap::new(),
+        active: HashSet::new(),
+        next_module_id: 0,
+    };
+    loader.load_module(location, true)?;
+    Ok(LoadedProgram {
+        program: Program {
+            imports: Vec::new(),
+            functions: loader.functions,
+        },
+        sources: loader.sources,
+    })
+}
+
+impl Loader {
+    fn load_module(
+        &mut self,
+        location: ModuleLocation,
+        root: bool,
+    ) -> Result<ModuleInfo, MeltError> {
+        let key = location_key(&location);
+        if self.active.contains(&key) {
+            return Err(MeltError::Io(format!(
+                "cyclic Gold import detected while loading {}",
+                location.path.display()
+            )));
+        }
+        if let Some(info) = self.loaded.get(&key) {
+            return Ok(info.clone());
+        }
+        self.active.insert(key.clone());
+        let source = match location.embedded_source {
+            Some(source) => source.to_owned(),
+            None => fs::read_to_string(&location.path).map_err(|error| {
+                MeltError::Io(format!(
+                    "could not read imported Gold source {}: {error}",
+                    location.path.display()
+                ))
+            })?,
+        };
+        let source_id = self.sources.len();
+        self.sources.push(SourceFile {
+            path: location.path.clone(),
+            text: source.clone(),
+        });
+        let tokens = lexer::lex_with_source_id(&source, source_id)
+            .map_err(|diagnostic| self.render(diagnostic))?;
+        let mut module = parser::parse(tokens).map_err(|diagnostic| self.render(diagnostic))?;
+
+        let prefix = if root {
+            String::new()
+        } else {
+            let prefix = format!("melt_mod{}", self.next_module_id);
+            self.next_module_id += 1;
+            prefix
+        };
+        let local_names: HashSet<String> =
+            module.functions.iter().map(|f| f.name.clone()).collect();
+        let mut import_prefixes = HashMap::new();
+        for import in &module.imports {
+            if import_prefixes.contains_key(&import.alias) {
+                return Err(self.render(Diagnostic {
+                    code: "E0400",
+                    message: format!("import alias `{}` is declared more than once", import.alias),
+                    span: import.span,
+                    help: Some("give each imported package a unique alias".to_owned()),
+                }));
+            }
+            let child = self.resolve_import(import, &location)?;
+            if self.active.contains(&location_key(&child)) {
+                return Err(self.render(Diagnostic {
+                    code: "E0405",
+                    message: format!("cyclic import of `{}`", import.name),
+                    span: import.span,
+                    help: Some("remove one of the imports in the cycle".to_owned()),
+                }));
+            }
+            let child_module = self.load_module(child, false)?;
+            import_prefixes.insert(import.alias.clone(), child_module.prefix);
+        }
+
+        let mut rewritten = Vec::with_capacity(module.functions.len());
+        for mut function in module.functions.drain(..) {
+            if !root && function.name == "main" {
+                return Err(self.render(Diagnostic {
+                    code: "E0401",
+                    message: "a package cannot define `main`".to_owned(),
+                    span: function.span,
+                    help: Some(
+                        "define the program entry point in the consuming project".to_owned(),
+                    ),
+                }));
+            }
+            let old_name = function.name.clone();
+            if !root {
+                function.name = format!("{prefix}__{old_name}");
+            }
+            rewrite_block(
+                &mut function.body,
+                &prefix,
+                root,
+                &local_names,
+                &import_prefixes,
+                &self.sources,
+            )?;
+            rewritten.push(function);
+        }
+        self.functions.extend(rewritten);
+        self.active.remove(&key);
+        let info = ModuleInfo { prefix };
+        self.loaded.insert(key, info.clone());
+        Ok(info)
+    }
+
+    fn resolve_import(
+        &self,
+        import: &ast::Import,
+        current: &ModuleLocation,
+    ) -> Result<ModuleLocation, MeltError> {
+        if let Some(source) = standard_package(&import.name) {
+            return Ok(ModuleLocation {
+                path: PathBuf::from(format!("<Gold standard package {}>", import.name)),
+                package_root: None,
+                embedded_source: Some(source),
+            });
+        }
+
+        if let Some(root) = &current.package_root {
+            let manifest_path = root.join(MANIFEST_FILE);
+            if manifest_path.is_file() {
+                let manifest = read_manifest(&manifest_path)?;
+                if let Some(package_root) = manifest.dependencies.get(&import.name) {
+                    let entry = package_entry(package_root).map_err(|message| {
+                        self.render(Diagnostic {
+                            code: "E0402",
+                            message,
+                            span: import.span,
+                            help: Some(
+                                "check the path and Gold.toml in this dependency".to_owned(),
+                            ),
+                        })
+                    })?;
+                    return Ok(ModuleLocation {
+                        path: entry,
+                        package_root: Some(package_root.clone()),
+                        embedded_source: None,
+                    });
+                }
+            }
+        }
+
+        if let Some(parent) = current.path.parent() {
+            for candidate in [
+                parent.join(format!("{}.gold", import.name)),
+                parent.join(format!("{}.gld", import.name)),
+                parent.join(&import.name).join("mod.gold"),
+                parent.join(&import.name).join("mod.gld"),
+            ] {
+                if candidate.is_file() {
+                    return Ok(ModuleLocation {
+                        path: candidate,
+                        package_root: current.package_root.clone(),
+                        embedded_source: None,
+                    });
+                }
+            }
+        }
+
+        Err(self.render(Diagnostic {
+            code: "E0403",
+            message: format!("cannot resolve imported package `{}`", import.name),
+            span: import.span,
+            help: Some(format!(
+                "add a path dependency with `melt add {} --path PATH`, or create a sibling {}.gold module",
+                import.name, import.name
+            )),
+        }))
+    }
+
+    fn render(&self, diagnostic: Diagnostic) -> MeltError {
+        diagnostics::render_source_files(&self.sources, diagnostic)
+    }
+}
+
+fn rewrite_block(
+    statements: &mut [Statement],
+    prefix: &str,
+    root: bool,
+    local_names: &HashSet<String>,
+    imports: &HashMap<String, String>,
+    sources: &[SourceFile],
+) -> Result<(), MeltError> {
+    for statement in statements {
+        match &mut statement.kind {
+            StatementKind::Let { value, .. }
+            | StatementKind::Assign { value, .. }
+            | StatementKind::Print(value) => {
+                rewrite_expression(value, prefix, root, local_names, imports, sources)?;
+            }
+            StatementKind::Return(value) => {
+                if let Some(value) = value {
+                    rewrite_expression(value, prefix, root, local_names, imports, sources)?;
+                }
+            }
+            StatementKind::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                rewrite_expression(condition, prefix, root, local_names, imports, sources)?;
+                rewrite_block(then_body, prefix, root, local_names, imports, sources)?;
+                rewrite_block(else_body, prefix, root, local_names, imports, sources)?;
+            }
+            StatementKind::While { condition, body } => {
+                rewrite_expression(condition, prefix, root, local_names, imports, sources)?;
+                rewrite_block(body, prefix, root, local_names, imports, sources)?;
+            }
+            StatementKind::ForRange {
+                start, end, body, ..
+            } => {
+                rewrite_expression(start, prefix, root, local_names, imports, sources)?;
+                rewrite_expression(end, prefix, root, local_names, imports, sources)?;
+                rewrite_block(body, prefix, root, local_names, imports, sources)?;
+            }
+            StatementKind::Expr(expression) => {
+                rewrite_expression(expression, prefix, root, local_names, imports, sources)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn rewrite_expression(
+    expression: &mut Expression,
+    prefix: &str,
+    root: bool,
+    local_names: &HashSet<String>,
+    imports: &HashMap<String, String>,
+    sources: &[SourceFile],
+) -> Result<(), MeltError> {
+    match &mut expression.kind {
+        ExpressionKind::Unary { value, .. } => {
+            rewrite_expression(value, prefix, root, local_names, imports, sources)?;
+        }
+        ExpressionKind::Binary { left, right, .. } => {
+            rewrite_expression(left, prefix, root, local_names, imports, sources)?;
+            rewrite_expression(right, prefix, root, local_names, imports, sources)?;
+        }
+        ExpressionKind::Call { name, arguments } => {
+            if let Some((alias, function)) = name.split_once('.') {
+                let Some(import_prefix) = imports.get(alias) else {
+                    return Err(render_from_sources(
+                        sources,
+                        Diagnostic {
+                            code: "E0404",
+                            message: format!("package alias `{alias}` is not imported"),
+                            span: expression.span,
+                            help: Some(format!("add `import {alias}` at the top of this file")),
+                        },
+                    ));
+                };
+                *name = format!("{import_prefix}__{}", function.replace('.', "__"));
+            } else if local_names.contains(name) && !root {
+                *name = format!("{prefix}__{name}");
+            }
+            for argument in arguments {
+                rewrite_expression(argument, prefix, root, local_names, imports, sources)?;
+            }
+        }
+        ExpressionKind::Integer(_)
+        | ExpressionKind::Float(_)
+        | ExpressionKind::Bool(_)
+        | ExpressionKind::String(_)
+        | ExpressionKind::Name(_) => {}
+    }
+    Ok(())
+}
+
+pub fn validate_source_extension(path: &Path) -> Result<(), MeltError> {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some(extension)
+            if extension.eq_ignore_ascii_case("gold") || extension.eq_ignore_ascii_case("gld") =>
+        {
+            Ok(())
+        }
+        _ => Err(MeltError::Io(format!(
+            "unsupported Gold source extension for {}\nhelp: use `.gold` (preferred) or `.gld` (legacy)",
+            path.display()
+        ))),
+    }
+}
+
+fn standard_package(name: &str) -> Option<&'static str> {
+    match name {
+        "gmath" => Some(include_str!("../../packages/gmath/src/lib.gold")),
+        "gstats" => Some(include_str!("../../packages/gstats/src/lib.gold")),
+        "gterm" => Some(include_str!("../../packages/gterm/src/lib.gold")),
+        "gvec2" => Some(include_str!("../../packages/gvec2/src/lib.gold")),
+        "gunit" => Some(include_str!("../../packages/gunit/src/lib.gold")),
+        _ => None,
+    }
+}
+
+fn location_key(location: &ModuleLocation) -> String {
+    if location.embedded_source.is_some() {
+        location.path.to_string_lossy().into_owned()
+    } else {
+        location
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| location.path.clone())
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+fn package_entry(root: &Path) -> Result<PathBuf, String> {
+    let manifest_path = root.join(MANIFEST_FILE);
+    if !manifest_path.is_file() {
+        return Err(format!(
+            "Gold package manifest not found: {}",
+            manifest_path.display()
+        ));
+    }
+    let manifest = read_manifest(&manifest_path).map_err(|error| error.to_string())?;
+    let entry = root.join("src").join("lib.gold");
+    if entry.is_file() {
+        return Ok(entry);
+    }
+    let legacy = root.join("src").join("lib.gld");
+    if legacy.is_file() {
+        return Ok(legacy);
+    }
+    Err(format!(
+        "Gold package `{}` must provide src/lib.gold (or src/lib.gld)",
+        manifest.name
+    ))
+}
+
+pub fn find_manifest(start: Option<&Path>) -> Option<PathBuf> {
+    let start = start
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())?;
+    start
+        .ancestors()
+        .map(|directory| directory.join(MANIFEST_FILE))
+        .find(|manifest| manifest.is_file())
+}
+
+pub fn read_manifest(path: &Path) -> Result<Manifest, MeltError> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| MeltError::Io(format!("could not read {}: {error}", path.display())))?;
+    let value: toml::Value = text.parse().map_err(|error| {
+        MeltError::Io(format!("invalid Gold manifest {}: {error}", path.display()))
+    })?;
+    let root = path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let package = value
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| {
+            MeltError::Io(format!("{} must contain a [package] table", path.display()))
+        })?;
+    let name = package
+        .get("name")
+        .and_then(toml::Value::as_str)
+        .ok_or_else(|| MeltError::Io(format!("{} is missing package.name", path.display())))?;
+    let entry = package
+        .get("entry")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("src/main.gold");
+    let mut dependencies = HashMap::new();
+    if let Some(table) = value.get("dependencies").and_then(toml::Value::as_table) {
+        for (dependency, specification) in table {
+            let dependency_path = specification
+                .as_str()
+                .or_else(|| specification.get("path").and_then(toml::Value::as_str));
+            if let Some(dependency_path) = dependency_path {
+                dependencies.insert(dependency.clone(), root.join(dependency_path));
+            } else {
+                return Err(MeltError::Io(format!(
+                    "dependency `{dependency}` in {} needs a local `path`",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(Manifest {
+        root,
+        name: name.to_owned(),
+        entry: PathBuf::from(entry),
+        dependencies,
+    })
+}
+
+pub fn manifest_entry(start: Option<&Path>) -> Result<PathBuf, MeltError> {
+    let path = find_manifest(start).ok_or_else(|| {
+        MeltError::Io(format!(
+            "no {MANIFEST_FILE} found\nhelp: run `melt init` or pass a source file"
+        ))
+    })?;
+    let manifest = read_manifest(&path)?;
+    let entry = manifest.root.join(&manifest.entry);
+    if !entry.is_file() {
+        return Err(MeltError::Io(format!(
+            "project entry point not found: {}\nhelp: check package.entry in {}",
+            entry.display(),
+            path.display()
+        )));
+    }
+    Ok(entry)
+}
+
+pub fn init_project(directory: &Path) -> Result<(), MeltError> {
+    fs::create_dir_all(directory)?;
+    let manifest_path = directory.join(MANIFEST_FILE);
+    if manifest_path.exists() {
+        return Err(MeltError::Io(format!(
+            "{} already exists",
+            manifest_path.display()
+        )));
+    }
+    let source_path = directory.join("src").join("main.gold");
+    if source_path.exists() {
+        return Err(MeltError::Io(format!(
+            "{} already exists",
+            source_path.display()
+        )));
+    }
+    let name = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("gold-project")
+        .to_ascii_lowercase()
+        .replace(' ', "-");
+    let manifest = format!(
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nentry = \"src/main.gold\"\n\n[dependencies]\n"
+    );
+    fs::write(&manifest_path, manifest)?;
+    if let Some(parent) = source_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(
+        &source_path,
+        "fn main():\n    print(\"Hello from Gold!\")\n",
+    )?;
+    Ok(())
+}
+
+pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), MeltError> {
+    if !valid_identifier(name) {
+        return Err(MeltError::Io(format!(
+            "`{name}` is not a valid Gold package name; use letters, digits, and underscores"
+        )));
+    }
+    if standard_package(name).is_some() {
+        return Err(MeltError::Io(format!(
+            "`{name}` is a built-in Gold package; import it directly without `melt add`"
+        )));
+    }
+    let manifest_path = find_manifest(None)
+        .ok_or_else(|| MeltError::Io(format!("no {MANIFEST_FILE} found; run `melt init` first")))?;
+    let absolute_dependency = if dependency_path.is_absolute() {
+        dependency_path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(dependency_path)
+    };
+    let absolute_dependency = absolute_dependency.canonicalize().map_err(|error| {
+        MeltError::Io(format!(
+            "could not find dependency {}: {error}",
+            dependency_path.display()
+        ))
+    })?;
+    let package_entry_path = package_entry(&absolute_dependency).map_err(MeltError::Io)?;
+    validate_source_extension(&package_entry_path)?;
+    let text = fs::read_to_string(&manifest_path)?;
+    let mut value: toml::Value = text.parse().map_err(|error| {
+        MeltError::Io(format!(
+            "invalid Gold manifest {}: {error}",
+            manifest_path.display()
+        ))
+    })?;
+    let root = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+    let stored_path = relative_path(root, &absolute_dependency);
+    let mut specification = toml::map::Map::new();
+    specification.insert("path".to_owned(), toml::Value::String(stored_path));
+    let dependencies = value
+        .as_table_mut()
+        .expect("TOML root is a table")
+        .entry("dependencies")
+        .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+        .as_table_mut()
+        .ok_or_else(|| MeltError::Io("[dependencies] must be a TOML table".to_owned()))?;
+    dependencies.insert(name.to_owned(), toml::Value::Table(specification));
+    fs::write(
+        &manifest_path,
+        toml::to_string_pretty(&value)
+            .map_err(|error| MeltError::Io(format!("could not write Gold manifest: {error}")))?,
+    )?;
+    Ok(())
+}
+
+fn relative_path(from: &Path, to: &Path) -> String {
+    let from: Vec<_> = from.components().collect();
+    let to: Vec<_> = to.components().collect();
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut result = PathBuf::new();
+    for _ in common..from.len() {
+        result.push("..");
+    }
+    for component in &to[common..] {
+        result.push(component.as_os_str());
+    }
+    result.to_string_lossy().replace('\\', "/")
+}
+
+fn valid_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+fn render_from_sources(sources: &[SourceFile], diagnostic: Diagnostic) -> MeltError {
+    diagnostics::render_source_files(sources, diagnostic)
+}
+
+pub fn render_diagnostic(sources: &[SourceFile], diagnostic: Diagnostic) -> MeltError {
+    render_from_sources(sources, diagnostic)
+}

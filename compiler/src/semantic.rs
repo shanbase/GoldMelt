@@ -174,6 +174,30 @@ fn check_block(
                 )?;
                 check_block(body, function, functions, &mut names.clone())?;
             }
+            StatementKind::ForRange {
+                variable,
+                start,
+                end,
+                body,
+            } => {
+                expect_type(
+                    Type::I64,
+                    expression_type(start, names, functions)?,
+                    start.span,
+                )?;
+                expect_type(Type::I64, expression_type(end, names, functions)?, end.span)?;
+                if names.contains_key(variable) {
+                    return Err(error(
+                        "E0217",
+                        format!("`{variable}` is already defined in this scope"),
+                        statement.span,
+                        Some("choose a different loop variable"),
+                    ));
+                }
+                let mut loop_names = names.clone();
+                loop_names.insert(variable.clone(), Type::I64);
+                check_block(body, function, functions, &mut loop_names)?;
+            }
         }
     }
     Ok(terminates)
@@ -224,8 +248,9 @@ fn expression_type(
                 {
                     Ok(a)
                 }
+                BinaryOp::Add if a == Type::Str && b == Type::Str => Ok(Type::Str),
                 BinaryOp::Equal | BinaryOp::NotEqual
-                    if same && matches!(a, Type::I64 | Type::F64 | Type::Bool) =>
+                    if same && matches!(a, Type::I64 | Type::F64 | Type::Bool | Type::Str) =>
                 {
                     Ok(Type::Bool)
                 }

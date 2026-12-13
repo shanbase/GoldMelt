@@ -73,6 +73,109 @@ fn compiles_conditionals_and_returns_from_both_branches() {
 }
 
 #[test]
+fn compiles_gold_extension_ranges_strings_and_standard_packages() {
+    compile_and_run(
+        "examples/expanded.gold",
+        "Gold package demo\nstrings can be compared\n0\n12\n5\n32\ncounting with a half-open range:\n1\n2\n3\n",
+    );
+}
+
+#[test]
+fn compiles_a_local_external_gold_package_dependency() {
+    compile_and_run("examples/packaged/src/main.gold", "144\n32\n");
+}
+
+#[test]
+fn initializes_a_project_adds_a_package_and_runs_its_entry_point() {
+    let root = workspace();
+    let dir = temporary_dir();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let init = Command::new(compiler)
+        .args(["init", dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    let add = Command::new(compiler)
+        .current_dir(&dir)
+        .args([
+            "add",
+            "localmath",
+            "--path",
+            root.join("examples/localmath").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        add.status.success(),
+        "{}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+    fs::write(
+        dir.join("src/main.gold"),
+        "import localmath\n\nfn main():\n    print(localmath.double_square(6))\n",
+    )
+    .unwrap();
+
+    let run = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap();
+    assert!(stdout.ends_with("72\n"), "{stdout}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn melt_run_executes_a_built_native_binary_instead_of_reading_it_as_source() {
+    let dir = temporary_dir();
+    let source = dir.join("binary-run.gold");
+    let executable = dir.join(if cfg!(windows) {
+        "binary-run.exe"
+    } else {
+        "binary-run"
+    });
+    fs::write(&source, "fn main():\n    print(\"native run works\")\n").unwrap();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let build = Command::new(compiler)
+        .args([
+            "build",
+            source.to_str().unwrap(),
+            "-o",
+            executable.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let run = Command::new(compiler)
+        .args(["run", executable.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(String::from_utf8(run.stdout).unwrap(), "native run works\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn reports_type_errors_with_source_context() {
     let dir = temporary_dir();
     let source = dir.join("invalid.gld");

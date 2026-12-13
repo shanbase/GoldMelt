@@ -1,0 +1,36 @@
+# Scalar math routines for Gold programs.
+fn abs_i64(value: i64) -> i64:
+    if value < 0:
+        return -value
+    else:
+        return value
+
+fn min_i64(left: i64, right: i64) -> i64:
+    if left < right:
+        return left
+    else:
+        return right
+
+fn max_i64(left: i64, right: i64) -> i64:
+    if left > right:
+        return left
+    else:
+        return right
+
+fn clamp_i64(value: i64, lower: i64, upper: i64) -> i64:
+    if value < lower:
+        return lower
+    else:
+        if value > upper:
+            return upper
+        else:
+            return value
+
+fn abs_f64(value: f64) -> f64:
+    if value < 0.0:
+        return -value
+    else:
+        return value
+
+fn lerp(start: f64, finish: f64, amount: f64) -> f64:
+    return start + (finish - start) * amount

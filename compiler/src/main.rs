@@ -2,6 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
+    time::Instant,
 };
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -11,6 +12,7 @@ mod codegen;
 mod diagnostics;
 mod lexer;
 mod parser;
+mod project;
 mod semantic;
 mod toolchain;
 
@@ -18,7 +20,8 @@ mod toolchain;
 #[command(
     name = "melt",
     version,
-    about = "The Gold programming language compiler"
+    about = "The Gold programming language compiler",
+    after_help = "Sources use .gold (preferred) or .gld (legacy). Run `melt help` for commands."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -27,20 +30,45 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Compile a Gold source file to a native executable.
+    /// Compile a Gold source file or project to a native executable.
     Build {
-        source: PathBuf,
+        /// Gold source file; defaults to package.entry in Gold.toml.
+        source: Option<PathBuf>,
         #[arg(long)]
         release: bool,
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Check a Gold source file without producing an executable.
-    Check { source: PathBuf },
-    /// Compile and run a Gold program.
-    Run { source: PathBuf },
+    /// Check a Gold source file or project without producing an executable.
+    Check {
+        /// Gold source file; defaults to package.entry in Gold.toml.
+        source: Option<PathBuf>,
+    },
+    /// Compile and run Gold source, or run an existing native executable.
+    Run {
+        /// Gold source file, executable, or project entry point.
+        source: Option<PathBuf>,
+    },
+    /// Create a Gold project or package in a directory.
+    Init {
+        /// Directory to initialize; defaults to the current directory.
+        path: Option<PathBuf>,
+    },
+    /// Add a local Gold package dependency to Gold.toml.
+    Add {
+        /// Import name used by Gold source, such as `gmath`.
+        name: String,
+        /// Path to a Gold package directory containing Gold.toml and src/lib.gold.
+        #[arg(long)]
+        path: PathBuf,
+    },
     /// Remove Melt's generated build directory.
     Clean,
+}
+
+struct CheckedProgram {
+    loaded: project::LoadedProgram,
+    function_count: usize,
 }
 
 fn main() -> ExitCode {
@@ -60,24 +88,40 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             release,
             output,
         }) => {
-            let executable = compile(&source, output.as_deref(), release)?;
-            println!("Built {}", executable.display());
+            let source = resolve_source(source)?;
+            compile(&source, output.as_deref(), release)?;
         }
         Some(Commands::Check { source }) => {
-            let _ = load_and_check(&source)?;
-            println!("{}: no errors", source.display());
+            let source = resolve_source(source)?;
+            let checked = load_and_check(&source)?;
+            println!(
+                "Checked {}: {} Gold source file(s), {} function(s), no errors",
+                source.display(),
+                checked.loaded.sources.len(),
+                checked.function_count
+            );
         }
         Some(Commands::Run { source }) => {
-            let executable = compile(&source, None, false)?;
-            let status = Command::new(&executable).status().map_err(|error| {
-                diagnostics::MeltError::Io(format!(
-                    "could not run {}: {error}",
-                    executable.display()
-                ))
-            })?;
-            if !status.success() {
-                return Err(diagnostics::MeltError::Child(status.code().unwrap_or(1)));
+            let source = match source {
+                Some(path) => path,
+                None => project::manifest_entry(None)?,
+            };
+            if is_gold_source(&source) {
+                let result = compile(&source, None, false)?;
+                run_executable(&result)?;
+            } else {
+                run_executable(&source)?;
             }
+        }
+        Some(Commands::Init { path }) => {
+            let path = path.unwrap_or(std::env::current_dir()?);
+            project::init_project(&path)?;
+            println!("Initialized Gold project in {}", path.display());
+            println!("Next: melt run");
+        }
+        Some(Commands::Add { name, path }) => {
+            project::add_path_dependency(&name, &path)?;
+            println!("Added Gold dependency `{name}` from {}", path.display());
         }
         Some(Commands::Clean) => {
             let directory = Path::new(".melt");
@@ -93,15 +137,30 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
     Ok(())
 }
 
-fn load_and_check(path: &Path) -> Result<(String, ast::Program), diagnostics::MeltError> {
-    let source = fs::read_to_string(path).map_err(|error| {
-        diagnostics::MeltError::Io(format!("could not read {}: {error}", path.display()))
-    })?;
-    let tokens = lexer::lex(&source).map_err(|error| diagnostics::render(path, &source, error))?;
-    let program =
-        parser::parse(tokens).map_err(|error| diagnostics::render(path, &source, error))?;
-    semantic::check(&program).map_err(|error| diagnostics::render(path, &source, error))?;
-    Ok((source, program))
+fn resolve_source(source: Option<PathBuf>) -> Result<PathBuf, diagnostics::MeltError> {
+    match source {
+        Some(source) => Ok(source),
+        None => project::manifest_entry(None),
+    }
+}
+
+fn is_gold_source(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|extension| extension.to_str()),
+        Some(extension)
+            if extension.eq_ignore_ascii_case("gold") || extension.eq_ignore_ascii_case("gld")
+    )
+}
+
+fn load_and_check(source_path: &Path) -> Result<CheckedProgram, diagnostics::MeltError> {
+    let loaded = project::load_program(source_path)?;
+    semantic::check(&loaded.program)
+        .map_err(|error| project::render_diagnostic(&loaded.sources, error))?;
+    let function_count = loaded.program.functions.len();
+    Ok(CheckedProgram {
+        loaded,
+        function_count,
+    })
 }
 
 fn compile(
@@ -109,9 +168,21 @@ fn compile(
     output: Option<&Path>,
     release: bool,
 ) -> Result<PathBuf, diagnostics::MeltError> {
-    let (source, program) = load_and_check(source_path)?;
-    let ir = codegen::emit(&program)
-        .map_err(|error| diagnostics::render(source_path, &source, error))?;
+    let build_started = Instant::now();
+    println!("Compiling Gold program {}", source_path.display());
+    println!("  [1/4] Loading and parsing Gold modules");
+    let loaded = project::load_program(source_path)?;
+    println!(
+        "  [2/4] Type checking {} source file(s), {} function(s)",
+        loaded.sources.len(),
+        loaded.program.functions.len()
+    );
+    semantic::check(&loaded.program)
+        .map_err(|error| project::render_diagnostic(&loaded.sources, error))?;
+
+    println!("  [3/4] Generating LLVM IR");
+    let ir = codegen::emit(&loaded.program)
+        .map_err(|error| project::render_diagnostic(&loaded.sources, error))?;
     let build_dir = Path::new(".melt").join("build");
     fs::create_dir_all(&build_dir)?;
     let stem = source_path.file_stem().unwrap_or_default();
@@ -130,7 +201,23 @@ fn compile(
     {
         fs::create_dir_all(parent)?;
     }
+
+    println!("  [4/4] Linking native executable with Clang");
     let clang = toolchain::resolve_clang().map_err(diagnostics::MeltError::Io)?;
+    let clang_version = Command::new(&clang)
+        .arg("--version")
+        .output()
+        .ok()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_owned()
+        })
+        .filter(|version| !version.is_empty())
+        .unwrap_or_else(|| clang.display().to_string());
+    println!("      {clang_version}");
     let mut command = Command::new(&clang);
     command.arg(&ir_path).arg("-o").arg(&executable);
     if release {
@@ -145,8 +232,40 @@ fn compile(
         ))
     })?;
     if !result.status.success() {
-        let details = String::from_utf8_lossy(&result.stderr);
-        return Err(diagnostics::MeltError::Backend(details.trim().to_owned()));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        return Err(diagnostics::MeltError::Backend(format!(
+            "command: {} {} -o {}\nexit status: {}\n{}{}",
+            clang.display(),
+            ir_path.display(),
+            executable.display(),
+            result.status,
+            stdout,
+            stderr
+        )));
     }
+    for stream in [&result.stdout, &result.stderr] {
+        let text = String::from_utf8_lossy(stream);
+        if !text.trim().is_empty() {
+            eprint!("{text}");
+        }
+    }
+    println!(
+        "Finished {} build in {:.2}s",
+        if release { "release" } else { "debug" },
+        build_started.elapsed().as_secs_f64()
+    );
+    println!("  executable: {}", executable.display());
+    println!("  LLVM IR:    {}", ir_path.display());
     Ok(executable)
+}
+
+fn run_executable(path: &Path) -> Result<(), diagnostics::MeltError> {
+    let status = Command::new(path).status().map_err(|error| {
+        diagnostics::MeltError::Io(format!("could not run {}: {error}", path.display()))
+    })?;
+    if !status.success() {
+        return Err(diagnostics::MeltError::Child(status.code().unwrap_or(1)));
+    }
+    Ok(())
 }

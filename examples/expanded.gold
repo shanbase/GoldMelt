@@ -1,0 +1,21 @@
+import gmath
+import gstats as stats
+import gterm
+import gvec2 as vector
+import gunit
+
+fn main():
+    title: str = "Gold " + "package demo"
+    print(title)
+    if title == "Gold package demo":
+        print("strings can be compared")
+    else:
+        print("unexpected text")
+
+    print(gmath.clamp_i64(-8, 0, 10))
+    print(stats.mean2(10.0, 14.0))
+    print(vector.length2(3.0, 4.0))
+    print(gunit.celsius_to_fahrenheit(0.0))
+    gterm.say("counting with a half-open range:")
+    for index in 1..4:
+        print(index)

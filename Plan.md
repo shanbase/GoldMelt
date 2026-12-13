@@ -1,18 +1,28 @@
 # Gold and Melt implementation plan
 
-## Initial architecture
+## Architecture
 
-Melt is a Rust command line compiler with separate lexer, parser, AST, semantic analysis, diagnostics, and LLVM IR backend modules. The first release supports an intentionally small, documented Gold subset. It emits textual LLVM IR and invokes the system Clang driver to optimize, code-generate, and link native executables. Generated programs do not need Melt at runtime. Clang/LLVM is a build-time dependency.
+Melt is a Rust command line compiler with a lexer, parser, AST, semantic analysis, diagnostics, and LLVM IR backend. It invokes Clang to link native programs; generated executables do not need Melt at runtime. Clang/LLVM is a build-time dependency.
 
-The initial subset includes indentation-based functions, `main`, typed and inferred local bindings, `i64`, `f64`, `bool`, and `str`, arithmetic and comparisons, calls, `print`, `return`, `if`/`else`, and `while`. Unsupported constructs produce errors; ownership, borrowing, collections, imports, and concurrency remain future work and are not claimed as implemented.
+The initial language milestone supports indentation-based functions, `main`, typed and inferred local bindings, `i64`, `f64`, `bool`, `str`, arithmetic and comparisons, calls, `print`, `return`, `if`/`else`, and `while`. Unsupported constructs must produce source-located diagnostics.
 
 ## Decisions
 
-- Keep the frontend independent of LLVM by lowering a typed AST through a small backend interface to LLVM IR.
+- Keep the frontend independent of LLVM by lowering a typed AST to textual LLVM IR.
 - Pin Rust dependencies in `Cargo.lock`; use stable Rust and the Clang driver available on each supported build host.
-- Use explicit type checking and source-spanned diagnostics before backend lowering.
-- Prefer safe Rust and a small dependency set (`clap` for CLI parsing and `thiserror` for internal errors).
+- Run explicit type checking and source-spanned diagnostics before backend lowering.
+- Prefer safe Rust and a small dependency set.
 - Keep native output for the host platform. Cross compilation is deferred until target toolchains are provisioned and verified.
+
+## Gold language and package milestone
+
+1. Accept `.gold` as the preferred source extension while retaining `.gld` for existing projects. Reject unsupported source extensions with an actionable message.
+2. Add `Gold.toml` project manifests, `melt init`, and local path dependencies through `melt add`. A dependency is a Gold package with `Gold.toml` and `src/lib.gold`; package code is type-checked and compiled into the consuming executable.
+3. Add `import package` and qualified calls (`package.function(...)`), recursive dependency loading, duplicate/cycle/path validation, and diagnostics that identify imported files.
+4. Ship first-party Gold packages as source code and document every exported function. Begin with math, statistics, and terminal utilities. A native graphical window toolkit needs its own cross-platform backend milestone; it must not be presented as implemented before it exists.
+5. Improve build output with explicit phases, source/function counts, Clang identification, elapsed time, and compiler warnings/errors. Add complete user, language, CLI, and package-author documentation.
+
+Existing `melt build FILE` and `melt run FILE` stay valid for standalone programs. Project commands use the manifest entry point when no source is supplied.
 
 ## Implementation order
 
@@ -20,9 +30,10 @@ The initial subset includes indentation-based functions, `main`, typed and infer
 2. Implement source spans, lexer, indentation tokens, AST, parser, and diagnostics.
 3. Add name resolution and type checking for the documented subset.
 4. Lower valid programs to LLVM IR and invoke Clang for `build` and `run`.
-5. Add `check`, `version`, and help behavior, examples, and user documentation.
-6. Use GitHub Actions on Linux and Windows to compile, lint, run unit tests, compile Gold examples to native executables, and execute those binaries.
+5. Add `check`, version/help behavior, examples, and user documentation.
+6. Use GitHub Actions on Linux and Windows to compile, lint, run unit/integration checks, compile Gold examples, and execute native binaries.
+7. Implement `.gold` source handling, package manifests and dependency resolution, first-party packages, and phase-based build reports. Extend the workflow to compile package consumers on both platforms.
 
 ## Verification strategy
 
-GitHub Actions is the source of truth for builds and tests. The CI matrix installs Clang on Ubuntu and Windows, runs formatting and Clippy, runs Rust unit tests, builds the sample Gold programs, and checks their output. No local native compilation is required. Later work can add macOS and ARM runners when available.
+GitHub Actions is the verification authority for compiler builds. The CI matrix installs Clang on Ubuntu and Windows, runs formatting and Clippy, runs Rust tests, builds sample Gold programs, and checks their output. Package fixtures must cover a standalone `.gold` file, legacy `.gld`, local package dependencies, invalid imports, and readable compiler diagnostics. No local native compilation is required.

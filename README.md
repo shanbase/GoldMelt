@@ -1,51 +1,89 @@
 # Gold and Melt
 
-Gold is an indentation-based, statically typed language. Melt is its Rust compiler. This repository contains the first compiler milestone: it parses and checks a documented Gold subset, lowers the typed program to LLVM IR, then invokes Clang to produce a native executable. The resulting program runs without Melt or an interpreter.
+Gold is an indentation-based, statically typed programming language. Melt is its compiler. Melt checks Gold source, lowers it to LLVM IR, and invokes Clang to produce a native executable. The executable does not need Melt or a Gold runtime to run.
 
-## Requirements
+The preferred source extension is `.gold`. Existing `.gld` files remain supported. Package code is Gold source too: importing a package loads its Gold functions, type-checks them with the program, and compiles everything into one executable.
 
-- Rust stable (edition 2024)
-- LLVM with Clang 16 or newer. Melt searches `MELT_CLANG`, `PATH`, and standard install locations, then offers to install Clang with the available system package manager when it cannot find it.
+## Quick start
 
-Clang and LLVM are needed at build time. They are not runtime dependencies of generated programs. A native target linker and the platform C runtime are also needed. Automatic installation may prompt for permission through the system package manager. Set `MELT_CLANG` to a specific Clang executable to override detection.
+Requirements for building Melt are Rust stable (edition 2024) and LLVM/Clang 16 or newer. Clang is only needed when Melt builds a native executable. Melt searches `MELT_CLANG`, `PATH`, and common install locations, then offers to install Clang with the available system package manager if needed.
 
-## Compile a Gold file with GitHub Actions
-
-To compile without installing Rust or Clang locally, commit your `.gld` source file to this repository. Open **Actions → Compile Gold program → Run workflow**, choose the branch containing the file, and enter its repository-relative path (for example, `examples/hello.gld`). The workflow builds and runs the program natively on Windows and Linux, showing its output in each job log. You can also request executable artifacts when repository Actions storage is available.
-
-The workflow accepts committed `.gld` files inside the repository. It does not upload Melt itself; any uploaded executable is the compiled Gold program. The repository's Actions artifact storage is currently at quota, so leave **Upload the native executable as an Actions artifact** unchecked for now; the compile-and-run jobs still work.
-
-## Build and use Melt
-
-```sh
+```powershell
 cargo build --release -p melt
-melt build examples/hello.gld
-melt run examples/arithmetic.gld
-melt check examples/countdown.gld
-melt clean
+melt init hello-project
+cd hello-project
+melt run
 ```
 
-Melt writes LLVM IR and default executables under `.melt/build/`. Use `melt build FILE --release` to request Clang's `-O2` optimization, `-o PATH` to select an executable path, and `MELT_CLANG` to select a Clang driver.
+Or compile a standalone file:
 
-## Current Gold language subset
+```powershell
+melt check examples/hello.gold
+melt build examples/hello.gold
+melt run examples/hello.gold
+melt run .melt/build/hello.exe
+```
 
-Supported syntax includes functions with typed parameters, `i64`, `f64`, `bool`, `str`, and `unit`, typed or inferred local bindings, assignment, arithmetic, comparisons, boolean operators, function calls, `print`, `return`, `if`/`else`, and `while`. Blocks use consistent spaces for indentation. Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. `main` must have no parameters and return `unit`.
+`melt build` prints module loading, type checking, LLVM generation, Clang version, elapsed time, and the executable and LLVM IR paths. Add `--release` for Clang's `-O2` optimization. Use `-o PATH` to choose the executable path.
 
-Example:
+## Gold project and packages
 
-```python
-fn add(a: i64, b: i64) -> i64:
-    return a + b
+`melt init` creates `Gold.toml` and `src/main.gold`. `melt build`, `melt check`, and `melt run` without a source argument use the manifest entry point.
+
+```toml
+[package]
+name = "demo"
+version = "0.1.0"
+entry = "src/main.gold"
+
+[dependencies]
+gmath = { path = "../../packages/gmath" }
+```
+
+Add a local Gold package using `melt add NAME --path PATH`. A package directory contains `Gold.toml` and `src/lib.gold`. Dependencies can themselves import other Gold packages declared in their manifest. Paths are relative to the manifest that declares them. Package functions are linked into the consuming program; no package runtime is needed.
+
+```gold
+import gmath as math
+import gstats
 
 fn main():
-    result: i64 = add(10, 20)
-    print(result)
+    distance: i64 = math.abs_i64(-12)
+    print(distance)
+    print(gstats.mean2(10.0, 14.0))
 ```
 
-Integer literals have type `i64`. Integer division is signed and truncates toward zero. `and` and `or` evaluate both operands. Variables are mutable in this milestone. Unsupported syntax and type errors are rejected.
+The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, and `gunit` as first-party Gold packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). External packages currently use local paths; a network registry and native C/ABI bindings are not part of this release.
 
-## Safety and roadmap
+## Language
 
-This release does not implement ownership, borrowing, lifetimes, collections, structs, modules, generics, concurrency, or a standard library. Gold programs do not have a memory-safety guarantee yet. See [Plan.md](Plan.md), [the language specification](docs/language-spec.md), and [the compiler architecture](docs/compiler-architecture.md) for implemented behavior and planned work.
+Gold currently supports `i64`, `f64`, `bool`, `str`, and `unit`; typed and inferred mutable local variables; assignments; functions and recursive calls; arithmetic and comparisons; `and`, `or`, and `not`; `if`/`else`; `while`; half-open integer `for value in start..end` loops; calls; `return`; and `print`. Strings support `+`, `==`, and `!=` in addition to `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes.
 
-The GitHub Actions workflow installs Clang on Linux and Windows, builds the compiler, runs Rust formatting, lint, and unit checks, and compiles and executes Gold examples as native binaries.
+```gold
+fn sum_to(limit: i64) -> i64:
+    total: i64 = 0
+    for value in 0..limit:
+        total = total + value
+    return total
+
+fn main():
+    message: str = "sum=" + " ready"
+    print(message)
+    print(sum_to(5))
+```
+
+The language and command references describe the supported behavior in detail. Arrays, structs, generics, ownership and borrowing, asynchronous code, arbitrary C libraries, and graphical windows are not implemented yet. `gterm` provides real terminal output helpers; it is not a windowing toolkit.
+
+## Build in GitHub Actions
+
+To compile without a local Rust or Clang setup, commit a `.gold` or `.gld` file to this repository. Open **Actions → Compile Gold program → Run workflow**, choose the branch and source path (for example, `examples/expanded.gold`). The workflow builds and runs the program on Windows and Linux. The regular CI workflow also checks formatting and lint, runs compiler tests, and compiles/runs package examples on both platforms.
+
+## Documentation
+
+- [Getting started and CLI reference](docs/getting-started.md)
+- [Full Melt command reference](docs/cli.md)
+- [Gold language reference](docs/language-spec.md)
+- [Package catalog and API](docs/packages.md)
+- [Create and publish a Gold package](docs/package-authoring.md)
+- [Compiler architecture](docs/compiler-architecture.md)
+- [Memory behavior](docs/memory-model.md)
+- [Implementation plan](Plan.md)
