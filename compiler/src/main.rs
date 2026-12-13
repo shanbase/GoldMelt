@@ -96,9 +96,10 @@ fn load_and_check(path: &Path) -> Result<(String, ast::Program), diagnostics::Me
     let source = fs::read_to_string(path).map_err(|error| {
         diagnostics::MeltError::Io(format!("could not read {}: {error}", path.display()))
     })?;
-    let tokens = lexer::lex(&source).map_err(|error| diagnostics::render(&source, error))?;
-    let program = parser::parse(tokens).map_err(|error| diagnostics::render(&source, error))?;
-    semantic::check(&program).map_err(|error| diagnostics::render(&source, error))?;
+    let tokens = lexer::lex(&source).map_err(|error| diagnostics::render(path, &source, error))?;
+    let program =
+        parser::parse(tokens).map_err(|error| diagnostics::render(path, &source, error))?;
+    semantic::check(&program).map_err(|error| diagnostics::render(path, &source, error))?;
     Ok((source, program))
 }
 
@@ -108,7 +109,8 @@ fn compile(
     release: bool,
 ) -> Result<PathBuf, diagnostics::MeltError> {
     let (source, program) = load_and_check(source_path)?;
-    let ir = codegen::emit(&program).map_err(|error| diagnostics::render(&source, error))?;
+    let ir = codegen::emit(&program)
+        .map_err(|error| diagnostics::render(source_path, &source, error))?;
     let build_dir = Path::new(".melt").join("build");
     fs::create_dir_all(&build_dir)?;
     let stem = source_path.file_stem().unwrap_or_default();

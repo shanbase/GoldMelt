@@ -84,6 +84,6 @@ fn reports_type_errors_with_source_context() {
     assert!(!result.status.success());
     let diagnostic = String::from_utf8(result.stderr).unwrap();
     assert!(diagnostic.contains("type mismatch"), "{diagnostic}");
-    assert!(diagnostic.contains("invalid.gld:2"), "{diagnostic}");
+    assert!(diagnostic.contains("invalid.gld:2:18"), "{diagnostic}");
     fs::remove_dir_all(dir).unwrap();
 }

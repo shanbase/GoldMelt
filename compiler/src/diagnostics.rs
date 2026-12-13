@@ -1,4 +1,4 @@
-use std::{fmt, io};
+use std::{fmt, io, path::Path};
 
 use crate::lexer::Span;
 
@@ -39,7 +39,7 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-pub fn render(source: &str, diagnostic: Diagnostic) -> MeltError {
+pub fn render(path: &Path, source: &str, diagnostic: Diagnostic) -> MeltError {
     let line = source
         .lines()
         .nth(diagnostic.span.line.saturating_sub(1))
@@ -50,9 +50,10 @@ pub fn render(source: &str, diagnostic: Diagnostic) -> MeltError {
         .map(|message| format!("\nhelp: {message}"))
         .unwrap_or_default();
     MeltError::Io(format!(
-        "error[{}]: {}\n --> {}:{}\n  |\n{} | {}\n  | {}{}",
+        "error[{}]: {}\n --> {}:{}:{}\n  |\n{} | {}\n  | {}{}",
         diagnostic.code,
         diagnostic.message,
+        path.display(),
         diagnostic.span.line,
         diagnostic.span.column,
         diagnostic.span.line,
