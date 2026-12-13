@@ -184,9 +184,11 @@ fn compile(
     let stem = source_path.file_stem().unwrap_or_default();
     let ir_path = build_dir.join(stem).with_extension("ll");
     fs::write(&ir_path, ir)?;
-    let runtime_path = build_dir.join("gold_memory.c");
+    // Runtime sources get per-program names so concurrent compiles in the
+    // same .melt/build directory cannot read each other's partial writes.
+    let runtime_path = build_dir.join(format!("{}.memory.c", stem.to_string_lossy()));
     fs::write(&runtime_path, MEMORY_RUNTIME)?;
-    let platform_path = build_dir.join("gold_platform.c");
+    let platform_path = build_dir.join(format!("{}.platform.c", stem.to_string_lossy()));
     fs::write(&platform_path, PLATFORM_RUNTIME)?;
     let executable = output.map(Path::to_path_buf).unwrap_or_else(|| {
         let name = if cfg!(windows) {
