@@ -219,7 +219,12 @@ impl Parser {
                 StatementKind::Expr(expression)
             }
         };
-        if !self.at(&Kind::Newline) && !self.at(&Kind::Dedent) && !self.at(&Kind::Eof) {
+        let compound = matches!(
+            &kind,
+            StatementKind::If { .. } | StatementKind::While { .. } | StatementKind::ForRange { .. }
+        );
+        if !compound && !self.at(&Kind::Newline) && !self.at(&Kind::Dedent) && !self.at(&Kind::Eof)
+        {
             return Err(self.error("E0103", "unexpected token after statement", None));
         }
         Ok(Statement { kind, span })
