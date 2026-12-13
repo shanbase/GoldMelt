@@ -1,0 +1,31 @@
+[package]
+name = "gold_json"
+version = "0.1.0"
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "make_dataset"
+params = ["i64"]
+returns = "str"
+names = ["json"]
+
+[[native.function]]
+name = "analyze"
+params = ["str"]
+returns = "str"
+names = ["json"]
+
+[[native.function]]
+name = "serialize_dataset"
+params = ["i64"]
+returns = "str"
+names = ["json"]
+
+[[native.function]]
+name = "roundtrip"
+params = ["str"]
+returns = "str"
+names = ["json"]

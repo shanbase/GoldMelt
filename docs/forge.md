@@ -43,5 +43,5 @@ forge remove mylib  # unlink; vendor/mylib files remain
 ## Notes
 
 - Forge validates that fetched sources are Gold packages (`Gold.toml` + `src/lib.gold`) before installing.
-- Built-in packages (`gmath`, `garray`, `gtext`, `gfile`, …) are embedded in `melt` and need no installation — `import gtext` works anywhere.
+- Built-in packages (`math`, `text`, `nn`, `file`, `time`, `term`, `window`) are embedded in `melt` and need no installation — `import text` works anywhere.
 - There is no remote registry server or version resolution yet; `--git` clones whatever the default branch contains. Package names must be valid Gold identifiers and cannot shadow built-ins.

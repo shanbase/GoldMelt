@@ -1,0 +1,1 @@
+C:\Users\Administrator\Documents\GoldMelt\packages\json\target\release\json-bench.exe: C:\Users\Administrator\Documents\GoldMelt\packages\json\src\bin\bench.rs C:\Users\Administrator\Documents\GoldMelt\packages\json\src\lib.rs

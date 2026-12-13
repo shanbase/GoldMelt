@@ -1,0 +1,323 @@
+[package]
+name = "window"
+version = "0.1.0"
+
+# Native windows, canvas drawing, and widgets (Win32 backend; stubs on other
+# platforms). Implemented in Rust (src/lib.rs); `window` is the new name,
+# `gwindow` remains as an alias.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "show_message"
+params = ["str", "str"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "show_info"
+params = ["str", "str"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "show_warning"
+params = ["str", "str"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "show_error"
+params = ["str", "str"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "ask_yes_no"
+params = ["str", "str"]
+returns = "bool"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "open_window"
+params = ["str", "i64", "i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "close_window"
+params = ["i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "window_is_open"
+params = ["i64"]
+returns = "bool"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "set_title"
+params = ["i64", "str"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_none"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_quit"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_key_down"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_key_up"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_mouse_down"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_mouse_up"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_mouse_move"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_resize"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_command"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_char"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_wheel"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "poll"
+params = ["i64", "[i64]"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_x"
+params = ["[i64]"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_y"
+params = ["[i64]"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_key"
+params = ["[i64]"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_button"
+params = ["[i64]"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_mods"
+params = ["[i64]"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "event_widget"
+params = ["[i64]"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "key_down"
+params = ["i64", "i64"]
+returns = "bool"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "modifiers"
+params = ["i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_left"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_up"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_right"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_down"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_space"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_enter"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_escape"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "vk_backspace"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "key_w"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "key_a"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "key_s"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "key_d"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "key_r"
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "rgb"
+params = ["i64", "i64", "i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "clear"
+params = ["i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "fill_rect"
+params = ["i64", "i64", "i64", "i64", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "draw_rect"
+params = ["i64", "i64", "i64", "i64", "i64", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "draw_line"
+params = ["i64", "i64", "i64", "i64", "i64", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "draw_circle"
+params = ["i64", "i64", "i64", "i64", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "draw_text"
+params = ["i64", "i64", "i64", "str", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "present"
+params = ["i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "sleep_ms"
+params = ["i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "label"
+params = ["i64", "str", "i64", "i64", "i64", "i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "button"
+params = ["i64", "str", "i64", "i64", "i64", "i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "entry"
+params = ["i64", "i64", "i64", "i64", "i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_move"
+params = ["i64", "i64", "i64", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_text"
+params = ["i64"]
+returns = "str"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_set_text"
+params = ["i64", "str"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_set_enabled"
+params = ["i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_focus"
+params = ["i64"]
+names = ["window", "gwindow"]

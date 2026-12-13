@@ -1,6 +1,0 @@
-[package]
-name = "gvec2"
-version = "0.1.0"
-entry = "src/lib.gold"
-
-[dependencies]

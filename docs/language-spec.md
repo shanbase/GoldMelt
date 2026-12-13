@@ -7,7 +7,7 @@ This reference describes syntax accepted by Melt in this repository. The preferr
 A source file can start with zero or more package imports, followed by function declarations. Imports have the form `import package_name` or `import package_name as alias`. Calls to package functions use `alias.function(arguments)`. Imports are top-level and must appear before the first function.
 
 ```gold
-import gmath as math
+import math
 
 fn main():
     print(math.abs_i64(-4))
@@ -87,8 +87,10 @@ These functions are available in every module without imports; names matching th
 | `abs` | `(x: i64 or f64) -> same` | Absolute value |
 | `min` `max` | `(a: T, b: T) -> T` | Smaller/larger of two `i64` or `f64` values |
 | `clamp` | `(value: T, lower: T, upper: T) -> T` | Restrict to inclusive bounds (`i64` or `f64`) |
+| `write_f64s` / `read_f64s` | `(path: str, values: [f64]) -> bool`, `(path: str) -> [f64]` | Binary checkpoint I/O: `[i64 count][raw doubles]`; missing files read as empty |
+| `input` | `() -> str` | Read one line from stdin (empty string on EOF) |
 
-Names beginning with `__gold` are reserved for Melt intrinsics such as `__gold_time_seconds` and the `__gold_window_*` dialog functions; third-party code should not call them directly.
+Names beginning with `__gold` are reserved for Melt intrinsics such as `__gold_time_seconds`, the `__gold_window_*` dialog functions, and the `__gold_gui_*` window/canvas/widget functions backing `gwindow`; third-party code should not call them directly.
 
 ## Diagnostics and unsupported syntax
 

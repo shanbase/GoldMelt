@@ -21,7 +21,7 @@ After a move the source variable is dead. Reading, assigning from, or otherwise 
 
 Two positions *borrow* instead of move, leaving the source live:
 
-- **Call arguments.** `f(x)` lends `x` to `f` for the duration of the call. The callee may read and mutate through the borrow — `garray.scale_f64(values, 2.0)` updates the caller's array — but cannot take ownership of it.
+- **Call arguments.** `f(x)` lends `x` to `f` for the duration of the call. The callee may read and mutate through the borrow — `math.scale_f64(values, 2.0)` updates the caller's array — but cannot take ownership of it.
 - **Reads.** Indexing, `len`, comparisons, arithmetic, `print`, `assert`, and conditions borrow their operands.
 
 Because borrows cannot escape, a managed parameter cannot be moved: `return param`, `let y = param`, `a[i] = param`, or `[param]` are errors `E0232` suggesting `clone(param)`. Assigning to a managed parameter itself is error `E0233`; declare a local instead. Scalar parameters are ordinary local copies and may be reassigned freely.

@@ -1,3 +1,0 @@
-# Monotonic time in seconds, suitable for measuring elapsed durations.
-fn now_seconds() -> f64:
-    return __gold_time_seconds()

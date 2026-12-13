@@ -1,0 +1,28 @@
+[package]
+name = "file"
+version = "0.1.0"
+
+# Line-oriented file helpers. Implemented in Rust (src/lib.rs); `file` is the
+# new name, `gfile` remains as an alias.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "read_lines"
+params = ["str"]
+returns = "[str]"
+names = ["file", "gfile"]
+
+[[native.function]]
+name = "write_lines"
+params = ["str", "[str]"]
+returns = "bool"
+names = ["file", "gfile"]
+
+[[native.function]]
+name = "append_lines"
+params = ["str", "[str]"]
+returns = "bool"
+names = ["file", "gfile"]

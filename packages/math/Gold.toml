@@ -1,0 +1,333 @@
+[package]
+name = "math"
+version = "0.1.0"
+
+# Math, statistics, vector, unit, tensor, RNG, and array helpers.
+# Implemented in Rust (src/lib.rs). Exported symbols are
+# `{import-name}__{function}`; `math` exposes the merged namespace while the
+# legacy g* names keep their original function sets.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+# --- gmath ---------------------------------------------------------------
+[[native.function]]
+name = "abs_i64"
+params = ["i64"]
+returns = "i64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "min_i64"
+params = ["i64", "i64"]
+returns = "i64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "max_i64"
+params = ["i64", "i64"]
+returns = "i64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "clamp_i64"
+params = ["i64", "i64", "i64"]
+returns = "i64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "abs_f64"
+params = ["f64"]
+returns = "f64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "lerp"
+params = ["f64", "f64", "f64"]
+returns = "f64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "relu"
+params = ["f64"]
+returns = "f64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "relu_grad"
+params = ["f64"]
+returns = "f64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "softmax"
+params = ["[f64]"]
+returns = "[f64]"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "normalize"
+params = ["[f64]"]
+returns = "[f64]"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "mse"
+params = ["[f64]", "[f64]"]
+returns = "f64"
+names = ["gmath", "math"]
+
+[[native.function]]
+name = "mse_grad"
+params = ["[f64]", "[f64]", "[f64]"]
+names = ["gmath", "math"]
+
+# --- gstats --------------------------------------------------------------
+[[native.function]]
+name = "mean2"
+params = ["f64", "f64"]
+returns = "f64"
+names = ["gstats", "math"]
+
+[[native.function]]
+name = "median3"
+params = ["f64", "f64", "f64"]
+returns = "f64"
+names = ["gstats", "math"]
+
+[[native.function]]
+name = "percent"
+params = ["f64", "f64"]
+returns = "f64"
+names = ["gstats", "math"]
+
+# --- gvec2 ---------------------------------------------------------------
+[[native.function]]
+name = "dot2"
+params = ["f64", "f64", "f64", "f64"]
+returns = "f64"
+names = ["gvec2", "math"]
+
+[[native.function]]
+name = "length_squared2"
+params = ["f64", "f64"]
+returns = "f64"
+names = ["gvec2", "math"]
+
+[[native.function]]
+name = "distance_squared2"
+params = ["f64", "f64", "f64", "f64"]
+returns = "f64"
+names = ["gvec2", "math"]
+
+[[native.function]]
+name = "length2"
+params = ["f64", "f64"]
+returns = "f64"
+names = ["gvec2", "math"]
+
+[[native.function]]
+name = "distance2"
+params = ["f64", "f64", "f64", "f64"]
+returns = "f64"
+names = ["gvec2", "math"]
+
+[[native.function]]
+name = "normalize_x2"
+params = ["f64", "f64"]
+returns = "f64"
+names = ["gvec2", "math"]
+
+[[native.function]]
+name = "normalize_y2"
+params = ["f64", "f64"]
+returns = "f64"
+names = ["gvec2", "math"]
+
+# --- gunit ---------------------------------------------------------------
+[[native.function]]
+name = "celsius_to_fahrenheit"
+params = ["f64"]
+returns = "f64"
+names = ["gunit", "math"]
+
+[[native.function]]
+name = "fahrenheit_to_celsius"
+params = ["f64"]
+returns = "f64"
+names = ["gunit", "math"]
+
+[[native.function]]
+name = "kilometers_to_miles"
+params = ["f64"]
+returns = "f64"
+names = ["gunit", "math"]
+
+[[native.function]]
+name = "miles_to_kilometers"
+params = ["f64"]
+returns = "f64"
+names = ["gunit", "math"]
+
+[[native.function]]
+name = "degrees_to_radians"
+params = ["f64"]
+returns = "f64"
+names = ["gunit", "math"]
+
+[[native.function]]
+name = "radians_to_degrees"
+params = ["f64"]
+returns = "f64"
+names = ["gunit", "math"]
+
+# --- gtensor -------------------------------------------------------------
+[[native.function]]
+name = "zeros_f64"
+params = ["i64"]
+returns = "[f64]"
+names = ["gtensor", "math"]
+
+[[native.function]]
+name = "fill_f64"
+params = ["[f64]", "f64"]
+names = ["gtensor", "math"]
+
+[[native.function]]
+name = "identity_f64"
+params = ["i64"]
+returns = "[f64]"
+names = ["gtensor", "math"]
+
+[[native.function]]
+name = "matmul"
+params = ["[f64]", "i64", "i64", "[f64]", "i64"]
+returns = "[f64]"
+names = ["gtensor", "math"]
+
+[[native.function]]
+name = "transpose"
+params = ["[f64]", "i64", "i64"]
+returns = "[f64]"
+names = ["gtensor", "math"]
+
+[[native.function]]
+name = "multiply"
+params = ["[f64]", "[f64]"]
+returns = "[f64]"
+names = ["gtensor", "math"]
+
+[[native.function]]
+name = "sum"
+params = ["[f64]"]
+returns = "f64"
+names = ["gtensor", "math"]
+
+# --- grand ---------------------------------------------------------------
+[[native.function]]
+name = "seed"
+params = ["i64"]
+names = ["grand", "math"]
+
+[[native.function]]
+name = "next_f64"
+returns = "f64"
+names = ["grand", "math"]
+
+[[native.function]]
+name = "below"
+params = ["i64"]
+returns = "i64"
+names = ["grand", "math"]
+
+[[native.function]]
+name = "between"
+params = ["i64", "i64"]
+returns = "i64"
+names = ["grand", "math"]
+
+[[native.function]]
+name = "range_f64"
+params = ["f64", "f64"]
+returns = "f64"
+names = ["grand", "math"]
+
+[[native.function]]
+name = "chance"
+params = ["f64"]
+returns = "bool"
+names = ["grand", "math"]
+
+[[native.function]]
+name = "next_bool"
+returns = "bool"
+names = ["grand", "math"]
+
+# grand.fill_f64 fills with random values; gtensor.fill_f64 fills with a
+# constant. Same name, different arity - kept distinct per import name.
+[[native.function]]
+name = "fill_f64"
+params = ["[f64]", "f64", "f64"]
+names = ["grand"]
+
+[[native.function]]
+name = "shuffle_i64"
+params = ["[i64]"]
+names = ["grand", "math"]
+
+# math-only spelling for the random fill so `import math` has both forms.
+[[native.function]]
+name = "fill_random_f64"
+params = ["[f64]", "f64", "f64"]
+names = ["math"]
+
+# --- garray --------------------------------------------------------------
+[[native.function]]
+name = "sum_i64"
+params = ["[i64]"]
+returns = "i64"
+names = ["garray", "math"]
+
+[[native.function]]
+name = "sum_f64"
+params = ["[f64]"]
+returns = "f64"
+names = ["garray", "math"]
+
+[[native.function]]
+name = "mean_f64"
+params = ["[f64]"]
+returns = "f64"
+names = ["garray", "math"]
+
+[[native.function]]
+name = "dot_f64"
+params = ["[f64]", "[f64]"]
+returns = "f64"
+names = ["garray", "math"]
+
+[[native.function]]
+name = "add_f64"
+params = ["[f64]", "[f64]", "[f64]"]
+names = ["garray", "math"]
+
+[[native.function]]
+name = "scale_f64"
+params = ["[f64]", "f64"]
+names = ["garray", "math"]
+
+# garray.max_i64 takes an array; gmath.max_i64 takes two scalars. The
+# merged `math` namespace keeps the scalar form as max_i64 and exposes the
+# array reducer as max_of_i64.
+[[native.function]]
+name = "max_i64"
+params = ["[i64]"]
+returns = "i64"
+names = ["garray"]
+
+[[native.function]]
+name = "max_of_i64"
+params = ["[i64]"]
+returns = "i64"
+names = ["math"]

@@ -31,6 +31,11 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
         ));
     }
     for function in &program.functions {
+        if function.native {
+            // Native declarations carry their signature from the package
+            // manifest; there is no body to check.
+            continue;
+        }
         if function.name.starts_with("__gold") {
             return Err(error(
                 "E0229",
@@ -59,6 +64,9 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
                 | "rand_f64"
                 | "rand_i64"
                 | "rand_seed"
+                | "write_f64s"
+                | "read_f64s"
+                | "input"
         ) || math_builtin(&function.name).is_some()
         {
             return Err(error(
@@ -589,6 +597,28 @@ fn expression_type(
                 }
                 return Ok(Type::Bool);
             }
+            if let Some(intrinsic) = crate::intrinsics::lookup(name) {
+                if arguments.len() != intrinsic.params.len() {
+                    return Err(error(
+                        "E0227",
+                        format!(
+                            "`{name}` expects {} argument(s), found {}",
+                            intrinsic.params.len(),
+                            arguments.len()
+                        ),
+                        expression.span,
+                        None,
+                    ));
+                }
+                for (argument, parameter) in arguments.iter().zip(intrinsic.params.iter()) {
+                    expect_type(
+                        crate::intrinsics::param_type(*parameter),
+                        expression_type(argument, names, functions, moved, borrowed, false)?,
+                        argument.span,
+                    )?;
+                }
+                return Ok(crate::intrinsics::return_type(intrinsic.ret));
+            }
             if name == "assert" {
                 if arguments.len() != 1 {
                     return Err(error(
@@ -826,6 +856,57 @@ fn expression_type(
                     arguments[0].span,
                 )?;
                 return Ok(Type::Unit);
+            }
+            if name == "write_f64s" {
+                if arguments.len() != 2 {
+                    return Err(error(
+                        "E0227",
+                        format!(
+                            "`write_f64s` expects 2 arguments, found {}",
+                            arguments.len()
+                        ),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::Str,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                expect_type(
+                    Type::ArrayF64,
+                    expression_type(&arguments[1], names, functions, moved, borrowed, false)?,
+                    arguments[1].span,
+                )?;
+                return Ok(Type::Bool);
+            }
+            if name == "read_f64s" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`read_f64s` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::Str,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::ArrayF64);
+            }
+            if name == "input" {
+                if !arguments.is_empty() {
+                    return Err(error(
+                        "E0227",
+                        "`input` expects no arguments",
+                        expression.span,
+                        None,
+                    ));
+                }
+                return Ok(Type::Str);
             }
             if let Some((arity, numeric)) = math_builtin(name) {
                 if arguments.len() != arity {

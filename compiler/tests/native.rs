@@ -140,7 +140,7 @@ fn window_package_uses_an_interactive_terminal_fallback() {
     assert!(result.status.success());
     assert_eq!(
         String::from_utf8(result.stdout).unwrap(),
-        "Gold: The gwindow package is ready.\nConfirm: Continue with the example? [y/N] yes\n"
+        "Gold: The window package is ready.\nConfirm: Continue with the example? [y/N] yes\n"
     );
     fs::remove_dir_all(dir).unwrap();
 }
@@ -442,6 +442,45 @@ fn rejects_break_outside_a_loop() {
         diagnostic.contains("only valid inside a loop"),
         "{diagnostic}"
     );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn missing_files_read_as_empty_strings() {
+    // Regression: __gold_read_file used to return an unterminated buffer
+    // for missing files, so len() read heap garbage and read_lines could
+    // trap. A missing file must behave exactly like an empty file.
+    let dir = temporary_dir();
+    let source = dir.join("missing.gold");
+    fs::write(
+        &source,
+        "fn main():\n    text: str = read_file(\"definitely/not/here.txt\")\n    print(len(text))\n    lines: [str] = new_str(0)\n    print(len(read_file(\"also/missing.txt\")))\n",
+    )
+    .unwrap();
+    let executable = dir.join(if cfg!(windows) {
+        "missing.exe"
+    } else {
+        "missing"
+    });
+    let build = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args([
+            "build",
+            "--release",
+            source.to_str().unwrap(),
+            "-o",
+            executable.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = Command::new(&executable).output().unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "0\n0\n");
     fs::remove_dir_all(dir).unwrap();
 }
 

@@ -16,23 +16,31 @@
 #include <string.h>
 
 void *__gold_str_alloc(int64_t size);
+void *__gold_array_new(int64_t count, int64_t element_size, int64_t fill_strings);
 
 /* Read an entire file into a managed string. Missing or unreadable files
  * produce an empty string rather than trapping, so programs can check the
- * result with len(). */
+ * result with len(). The buffer must be NUL-terminated: __gold_str_alloc
+ * does not write one. */
+static void *__gold_empty_string(void) {
+    char *empty = (char *)__gold_str_alloc(1);
+    empty[0] = '\0';
+    return empty;
+}
+
 void *__gold_read_file(const char *path) {
     FILE *file = fopen(path, "rb");
     if (!file) {
-        return __gold_str_alloc(1);
+        return __gold_empty_string();
     }
     if (fseek(file, 0, SEEK_END) != 0) {
         fclose(file);
-        return __gold_str_alloc(1);
+        return __gold_empty_string();
     }
     long length = ftell(file);
     if (length < 0 || fseek(file, 0, SEEK_SET) != 0) {
         fclose(file);
-        return __gold_str_alloc(1);
+        return __gold_empty_string();
     }
     char *text = (char *)__gold_str_alloc(length + 1);
     size_t got = fread(text, 1, (size_t)length, file);
@@ -218,6 +226,62 @@ double __gold_fmod(double left, double right) {
 
 double __gold_sigmoid(double value) {
     return 1.0 / (1.0 + exp(-value));
+}
+
+/* Write a managed [f64] array as [i64 count][raw little-endian doubles].
+ * Used by write_f64s for model checkpoints such as model.gai. */
+int64_t __gold_write_f64s(const char *path, void *array) {
+    FILE *file = fopen(path, "wb");
+    if (!file) {
+        return 0;
+    }
+    int64_t count = *(int64_t *)array;
+    double *data = *(double **)((char *)array + 8);
+    int ok = fwrite(&count, sizeof(count), 1, file) == 1
+        && fwrite(data, sizeof(double), (size_t)count, file) == (size_t)count;
+    if (fclose(file) != 0) {
+        ok = 0;
+    }
+    return ok ? 1 : 0;
+}
+
+/* Read a file produced by __gold_write_f64s back into a managed [f64].
+ * Missing or truncated files yield a shorter (possibly empty) array. */
+void *__gold_read_f64s(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        return __gold_array_new(0, 8, 0);
+    }
+    int64_t count = 0;
+    if (fread(&count, sizeof(count), 1, file) != 1 || count < 0 || count > (int64_t)1 << 31) {
+        fclose(file);
+        return __gold_array_new(0, 8, 0);
+    }
+    void *array = __gold_array_new(count, 8, 0);
+    double *data = *(double **)((char *)array + 8);
+    size_t got = fread(data, sizeof(double), (size_t)count, file);
+    fclose(file);
+    if (got < (size_t)count) {
+        memset((char *)data + got * sizeof(double), 0,
+               (size_t)(count - (int64_t)got) * sizeof(double));
+    }
+    return array;
+}
+
+/* Read one line from stdin, stripping the trailing newline. Returns an
+ * empty string on EOF so callers can exit their input loop. */
+void *__gold_read_line(void) {
+    char buffer[8192];
+    if (!fgets(buffer, sizeof(buffer), stdin)) {
+        return __gold_empty_string();
+    }
+    size_t length = strlen(buffer);
+    while (length > 0 && (buffer[length - 1] == '\n' || buffer[length - 1] == '\r')) {
+        buffer[--length] = '\0';
+    }
+    char *text = (char *)__gold_str_alloc((int64_t)length + 1);
+    memcpy(text, buffer, length + 1);
+    return text;
 }
 
 /* Format an i64 as a managed decimal string. */

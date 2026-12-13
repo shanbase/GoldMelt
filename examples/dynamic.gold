@@ -1,5 +1,5 @@
-import grand
-import gtext
+import math
+import text
 
 fn main():
     # Dynamically sized arrays replace literals for computed data.
@@ -25,15 +25,15 @@ fn main():
     print(to_str(1.5))
 
     # Deterministic randomness.
-    grand.seed(11)
-    roll: i64 = grand.below(6) + 1
+    math.seed(11)
+    roll: i64 = math.below(6) + 1
     print(roll >= 1 and roll <= 6)
-    grand.fill_f64(scores, 0.0, 1.0)
+    math.fill_random_f64(scores, 0.0, 1.0)
     print(scores[0] >= 0.0 and scores[0] < 1.0)
 
     # Text processing over file contents.
-    names: [str] = gtext.split_words("  Ada Lovelace  ")
+    names: [str] = text.split_words("  Ada Lovelace  ")
     print(len(names))
-    print(gtext.upper(names[0]))
-    print(gtext.trim("  padded  "))
-    print(gtext.contains("gold compiler", "comp"))
+    print(text.upper(names[0]))
+    print(text.trim("  padded  "))
+    print(text.contains("gold compiler", "comp"))

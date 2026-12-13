@@ -1,0 +1,31 @@
+import json
+import time
+
+fn main():
+    source: str = json.make_dataset(10000)
+    expected: str = json.analyze(source)
+    print("bytes " + to_str(len(source)))
+    print("stats " + expected)
+    test: i64 = 0
+    while test < 3:
+        rep: i64 = 0
+        total: f64 = 0.0
+        while rep < 10:
+            start: f64 = time.now_seconds()
+            result: str = ""
+            if test == 0:
+                result = json.analyze(source)
+            else:
+                if test == 1:
+                    result = json.serialize_dataset(10000)
+                else:
+                    result = json.roundtrip(source)
+            elapsed: f64 = time.now_seconds() - start
+            total = total + elapsed
+            if test == 0 and result != expected:
+                print("parse-analysis mismatch")
+            if test > 0 and json.analyze(result) != expected:
+                print("serialization mismatch")
+            rep = rep + 1
+        print(to_str(test) + " " + to_str(total / 10.0))
+        test = test + 1

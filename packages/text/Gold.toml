@@ -1,0 +1,179 @@
+[package]
+name = "text"
+version = "0.1.0"
+
+# Text helpers: byte-oriented string routines (gtext), a word-level
+# tokenizer with hashing-trick encoding (gtoken), and a bigram Markov
+# text generator (gmarkov). Implemented in Rust (src/lib.rs); symbols are
+# `{import-name}__{function}` and the legacy g* names keep their original
+# function sets.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+# --- shared helpers (identical in gtext/gtoken/gmarkov) -------------------
+[[native.function]]
+name = "is_space"
+params = ["i64"]
+returns = "bool"
+names = ["gtext", "gtoken", "gmarkov", "text"]
+
+# --- gtext ---------------------------------------------------------------
+[[native.function]]
+name = "upper"
+params = ["str"]
+returns = "str"
+names = ["gtext", "text"]
+
+[[native.function]]
+name = "lower"
+params = ["str"]
+returns = "str"
+names = ["gtext", "text"]
+
+[[native.function]]
+name = "trim"
+params = ["str"]
+returns = "str"
+names = ["gtext", "text"]
+
+[[native.function]]
+name = "contains"
+params = ["str", "str"]
+returns = "bool"
+names = ["gtext", "text"]
+
+[[native.function]]
+name = "starts_with"
+params = ["str", "str"]
+returns = "bool"
+names = ["gtext", "text"]
+
+[[native.function]]
+name = "ends_with"
+params = ["str", "str"]
+returns = "bool"
+names = ["gtext", "text"]
+
+[[native.function]]
+name = "split_words"
+params = ["str"]
+returns = "[str]"
+names = ["gtext", "text"]
+
+[[native.function]]
+name = "to_int"
+params = ["str"]
+returns = "i64"
+names = ["gtext", "text"]
+
+# --- gtoken --------------------------------------------------------------
+[[native.function]]
+name = "split"
+params = ["str"]
+returns = "[str]"
+names = ["gtoken", "gmarkov", "text"]
+
+[[native.function]]
+name = "hash"
+params = ["str", "i64"]
+returns = "i64"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "encode"
+params = ["str", "i64"]
+returns = "[i64]"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "normalize"
+params = ["str"]
+returns = "str"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "words"
+params = ["str"]
+returns = "[str]"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "table_slots"
+params = ["i64"]
+returns = "i64"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "oov_base"
+params = ["i64"]
+returns = "i64"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "oov_size"
+params = ["i64"]
+returns = "i64"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "probe"
+params = ["[str]", "str"]
+returns = "i64"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "build_table"
+params = ["[str]", "i64"]
+returns = "[str]"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "table_from_lines"
+params = ["[str]", "i64"]
+returns = "[str]"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "encode_table"
+params = ["[str]", "str", "i64"]
+returns = "[i64]"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "tag_of"
+params = ["str"]
+returns = "i64"
+names = ["gtoken", "text"]
+
+[[native.function]]
+name = "body_of"
+params = ["str"]
+returns = "str"
+names = ["gtoken", "text"]
+
+# --- gmarkov -------------------------------------------------------------
+[[native.function]]
+name = "word_index"
+params = ["[str]", "i64", "str"]
+returns = "i64"
+names = ["gmarkov", "text"]
+
+[[native.function]]
+name = "collect_vocab"
+params = ["[str]", "i64", "[str]"]
+returns = "i64"
+names = ["gmarkov", "text"]
+
+[[native.function]]
+name = "train_counts"
+params = ["[str]", "i64", "[str]", "i64"]
+returns = "[i64]"
+names = ["gmarkov", "text"]
+
+[[native.function]]
+name = "generate"
+params = ["[i64]", "[str]", "i64", "i64", "i64"]
+returns = "str"
+names = ["gmarkov", "text"]

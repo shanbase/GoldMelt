@@ -8,7 +8,7 @@ Create `Gold.toml` and `src/main.gold` in the given directory, or in the current
 
 ## `melt add NAME --path DIRECTORY`
 
-Add a local path dependency to the nearest `Gold.toml`. The directory must contain a valid `Gold.toml` and `src/lib.gold` (legacy `src/lib.gld` is accepted). The path is stored relative to the consuming manifest. Built-in package names (`gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, `gtime`, `gwindow`, `grand`, `gtensor`, `gtext`, `gfile`, `gnn`) are reserved and available without adding them.
+Add a local path dependency to the nearest `Gold.toml`. The directory must contain a valid `Gold.toml` and `src/lib.gold` (legacy `src/lib.gld` is accepted). The path is stored relative to the consuming manifest. Built-in package names (`math`, `text`, `nn`, `file`, `time`, `term`, `window`) are reserved and available without adding them; the legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases.
 
 ## `melt check [SOURCE]`
 
@@ -23,6 +23,9 @@ Build output reports source and function counts, each compilation stage, Clang v
 ## `melt run [SOURCE_OR_EXECUTABLE]`
 
 Compile and run a `.gold` or `.gld` source file. With no argument, use the project entry point. If the argument has a different extension, run it as an existing native executable; this includes `.melt/build/program.exe` on Windows.
+
+- `--release` compiles with `-O2` instead of the default `-O0 -g` debug build.
+- `-q` / `--quiet` suppresses compiler progress output so only the program's own output is shown.
 
 ## `melt clean`
 

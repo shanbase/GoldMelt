@@ -1,0 +1,235 @@
+import window
+import time
+
+# Real-time snake in a native window. The snake lives in `body` (cell ids,
+# head first) and `meta` packs game state:
+#   0 length, 1 food cell, 2 dir_x, 3 dir_y, 4 pending_x, 5 pending_y,
+#   6 score, 7 dead flag. Cell id = y * cols + x.
+
+fn random_food(body: [i64], meta: [i64], cols: i64, rows: i64) -> i64:
+    total: i64 = cols * rows
+    length: i64 = meta[0]
+    while true:
+        cell: i64 = rand_i64(total)
+        taken: bool = false
+        i: i64 = 0
+        while i < length:
+            if body[i] == cell:
+                taken = true
+            i = i + 1
+        if not taken:
+            return cell
+    return 0
+
+fn reset_game(body: [i64], meta: [i64], cols: i64, rows: i64):
+    for i in 0..len(body):
+        body[i] = -1
+    cx: i64 = cols / 2
+    cy: i64 = rows / 2
+    body[0] = cy * cols + cx
+    body[1] = cy * cols + cx - 1
+    body[2] = cy * cols + cx - 2
+    meta[0] = 3
+    meta[1] = 0
+    meta[2] = 1
+    meta[3] = 0
+    meta[4] = 0
+    meta[5] = 0
+    meta[6] = 0
+    meta[7] = 0
+    meta[1] = random_food(body, meta, cols, rows)
+
+fn set_direction(meta: [i64], nx: i64, ny: i64):
+    cx: i64 = meta[2]
+    cy: i64 = meta[3]
+    px: i64 = meta[4]
+    py: i64 = meta[5]
+    # A 180-degree turn against the current direction is never allowed.
+    if nx == -cx and ny == -cy:
+        return
+    # Same against a queued turn, so fast key taps cannot reverse the snake.
+    if (px != 0 or py != 0) and nx == -px and ny == -py:
+        return
+    ex: i64 = cx
+    ey: i64 = cy
+    if px != 0 or py != 0:
+        ex = px
+        ey = py
+    if nx == ex and ny == ey:
+        return
+    meta[4] = nx
+    meta[5] = ny
+
+fn snake_step(body: [i64], meta: [i64], cols: i64, rows: i64):
+    if meta[4] != 0 or meta[5] != 0:
+        meta[2] = meta[4]
+        meta[3] = meta[5]
+        meta[4] = 0
+        meta[5] = 0
+    length: i64 = meta[0]
+    head: i64 = body[0]
+    hx: i64 = head % cols
+    hy: i64 = head / cols
+    nx: i64 = hx + meta[2]
+    ny: i64 = hy + meta[3]
+    if nx < 0 or nx >= cols or ny < 0 or ny >= rows:
+        meta[7] = 1
+        return
+    new_cell: i64 = ny * cols + nx
+    ate: bool = new_cell == meta[1]
+    # The tail vacates its cell unless the snake is growing this step.
+    check_len: i64 = length
+    if not ate:
+        check_len = length - 1
+    i: i64 = 0
+    while i < check_len:
+        if body[i] == new_cell:
+            meta[7] = 1
+            return
+        i = i + 1
+    new_length: i64 = length
+    if ate:
+        new_length = length + 1
+        meta[6] = meta[6] + 1
+    j: i64 = new_length - 1
+    while j > 0:
+        body[j] = body[j - 1]
+        j = j - 1
+    body[0] = new_cell
+    meta[0] = new_length
+    if ate:
+        meta[1] = random_food(body, meta, cols, rows)
+
+fn draw_game(win: i64, body: [i64], meta: [i64], cols: i64, rows: i64, cell: i64, hud: i64):
+    width: i64 = cols * cell
+    window.clear(win, window.rgb(15, 15, 24))
+    # Header bar with title and score.
+    window.fill_rect(win, 0, 0, width, hud, window.rgb(30, 30, 44))
+    window.draw_text(win, 12, 8, "Gold Snake", window.rgb(235, 205, 95), 18)
+    score_text: str = "Score: " + to_str(meta[6])
+    score_x: i64 = width - 14 - len(score_text) * 9
+    score_color: i64 = window.rgb(215, 215, 235)
+    window.draw_text(win, score_x, 9, score_text, score_color, 16)
+    # Play-field grid and border.
+    grid_color: i64 = window.rgb(36, 36, 52)
+    x: i64 = 1
+    while x < cols:
+        line_x: i64 = x * cell
+        window.draw_line(win, line_x, hud, line_x, hud + rows * cell, grid_color, 1)
+        x = x + 1
+    y: i64 = 1
+    while y < rows:
+        line_y: i64 = hud + y * cell
+        window.draw_line(win, 0, line_y, width, line_y, grid_color, 1)
+        y = y + 1
+    border_color: i64 = window.rgb(75, 75, 110)
+    window.draw_rect(win, 0, hud, width, rows * cell, border_color, 2)
+    # Food.
+    food: i64 = meta[1]
+    fx: i64 = food % cols
+    fy: i64 = food / cols
+    food_x: i64 = fx * cell + cell / 2
+    food_y: i64 = hud + fy * cell + cell / 2
+    food_color: i64 = window.rgb(255, 196, 60)
+    window.draw_circle(win, food_x, food_y, cell / 2 - 4, food_color, 1)
+    # Snake body, head brightest.
+    length: i64 = meta[0]
+    i: i64 = 0
+    while i < length:
+        seg: i64 = body[i]
+        sx: i64 = seg % cols
+        sy: i64 = seg / cols
+        px: i64 = sx * cell + 2
+        py: i64 = hud + sy * cell + 2
+        size: i64 = cell - 4
+        shade: i64 = 195 - i * 5
+        if shade < 70:
+            shade = 70
+        color: i64 = window.rgb(45, shade, 85)
+        if i == 0:
+            color = window.rgb(150, 255, 160)
+        window.fill_rect(win, px, py, size, size, color)
+        if i == 0:
+            # Eyes look toward the travel direction.
+            dx: i64 = meta[2]
+            dy: i64 = meta[3]
+            center_x: i64 = px + size / 2
+            center_y: i64 = py + size / 2
+            front_x: i64 = center_x + dx * size / 3
+            front_y: i64 = center_y + dy * size / 3
+            eye_dx: i64 = -dy * size / 4
+            eye_dy: i64 = dx * size / 4
+            eye1_x: i64 = front_x + eye_dx - 2
+            eye1_y: i64 = front_y + eye_dy - 2
+            eye2_x: i64 = front_x - eye_dx - 2
+            eye2_y: i64 = front_y - eye_dy - 2
+            eye_color: i64 = window.rgb(15, 15, 24)
+            window.fill_rect(win, eye1_x, eye1_y, 5, 5, eye_color)
+            window.fill_rect(win, eye2_x, eye2_y, 5, 5, eye_color)
+        i = i + 1
+    # Game-over overlay.
+    if meta[7] == 1:
+        window.fill_rect(win, 0, hud, width, rows * cell, window.rgb(8, 8, 14))
+        title_y: i64 = hud + rows * cell / 2 - 34
+        over_color2: i64 = window.rgb(255, 95, 95)
+        window.draw_text(win, width / 2 - 95, title_y, "GAME OVER", over_color2, 34)
+        over_text: str = "Score: " + to_str(meta[6]) + " - press R or Enter"
+        over_y: i64 = hud + rows * cell / 2 + 12
+        over_color: i64 = window.rgb(220, 220, 235)
+        window.draw_text(win, width / 2 - 130, over_y, over_text, over_color, 17)
+        hint_y: i64 = hud + rows * cell / 2 + 40
+        hint_color: i64 = window.rgb(150, 150, 175)
+        window.draw_text(win, width / 2 - 105, hint_y, "Arrows or WASD move", hint_color, 14)
+
+fn main():
+    cell: i64 = 24
+    cols: i64 = 26
+    rows: i64 = 16
+    hud: i64 = 36
+    width: i64 = cols * cell
+    height: i64 = hud + rows * cell
+    win: i64 = window.open_window("Gold Snake", width, height)
+    if win == 0:
+        print("could not open a window")
+        return
+    body: [i64] = new_i64(cols * rows)
+    meta: [i64] = new_i64(8)
+    events: [i64] = new_i64(8)
+    rand_seed(to_i64(time.now_seconds() * 1000000.0))
+    reset_game(body, meta, cols, rows)
+    next_tick: f64 = time.now_seconds()
+    running: bool = true
+    while running and window.window_is_open(win):
+        kind: i64 = window.poll(win, events)
+        while kind != window.event_none():
+            if kind == window.event_quit():
+                running = false
+            if kind == window.event_key_down():
+                key: i64 = window.event_key(events)
+                if meta[7] == 1:
+                    if key == window.vk_enter() or key == window.key_r():
+                        reset_game(body, meta, cols, rows)
+                        next_tick = time.now_seconds()
+                else:
+                    if key == window.vk_up() or key == window.key_w():
+                        set_direction(meta, 0, -1)
+                    if key == window.vk_down() or key == window.key_s():
+                        set_direction(meta, 0, 1)
+                    if key == window.vk_left() or key == window.key_a():
+                        set_direction(meta, -1, 0)
+                    if key == window.vk_right() or key == window.key_d():
+                        set_direction(meta, 1, 0)
+                    if key == window.vk_escape():
+                        running = false
+            kind = window.poll(win, events)
+        now: f64 = time.now_seconds()
+        if meta[7] == 0 and now >= next_tick:
+            snake_step(body, meta, cols, rows)
+            interval: f64 = 0.16 - to_f64(meta[6]) * 0.0015
+            if interval < 0.07:
+                interval = 0.07
+            next_tick = now + interval
+        draw_game(win, body, meta, cols, rows, cell, hud)
+        window.present(win)
+        window.sleep_ms(8)
+    window.close_window(win)

@@ -1,0 +1,12 @@
+import time
+
+fn main():
+    n: i64 = 1000000
+    acc: i64 = 1
+    start: f64 = time.now_seconds()
+    for i in 0..n:
+        print(i + 1)
+        acc = (acc * 1103515245 + i) % 2147483647
+    elapsed: f64 = time.now_seconds() - start
+    print("Finished in " + to_str(elapsed) + " seconds")
+    print("checksum: " + to_str(acc))

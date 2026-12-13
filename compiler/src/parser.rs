@@ -81,6 +81,7 @@ impl Parser {
             parameters,
             return_type,
             body,
+            native: false,
             span: start,
         })
     }

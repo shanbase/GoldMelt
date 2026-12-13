@@ -1,6 +1,0 @@
-[package]
-name = "gmath"
-version = "0.1.0"
-entry = "src/lib.gold"
-
-[dependencies]

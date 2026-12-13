@@ -1,0 +1,71 @@
+import time
+
+# CPU matrix multiplication benchmark: C = A * B for flat row-major i64
+# matrices. Sizes and reps are fixed so runs are reproducible.
+#
+#   A[i] = (i * 31 + 7) % 89      B[i] = (i * 17 + 3) % 83
+#
+# The i-k-j order keeps the inner loop streaming over B rows; C is zeroed
+# before each timed rep (initialization is excluded from the measurement).
+
+fn matmul(n: i64, a: [i64], b: [i64], c: [i64]):
+    i: i64 = 0
+    while i < n:
+        k: i64 = 0
+        while k < n:
+            aik: i64 = a[i * n + k]
+            j: i64 = 0
+            while j < n:
+                c[i * n + j] = c[i * n + j] + aik * b[k * n + j]
+                j = j + 1
+            k = k + 1
+        i = i + 1
+
+fn fill_a(n: i64, a: [i64]):
+    total: i64 = n * n
+    i: i64 = 0
+    while i < total:
+        a[i] = (i * 31 + 7) % 89
+        i = i + 1
+
+fn fill_b(n: i64, b: [i64]):
+    total: i64 = n * n
+    i: i64 = 0
+    while i < total:
+        b[i] = (i * 17 + 3) % 83
+        i = i + 1
+
+fn zero(c: [i64]):
+    i: i64 = 0
+    while i < len(c):
+        c[i] = 0
+        i = i + 1
+
+fn checksum(c: [i64]) -> i64:
+    total: i64 = 0
+    i: i64 = 0
+    while i < len(c):
+        total = total + c[i]
+        i = i + 1
+    return total
+
+fn main():
+    sizes: [i64] = [250, 500, 750, 1000]
+    si: i64 = 0
+    while si < len(sizes):
+        n: i64 = sizes[si]
+        a: [i64] = new_i64(n * n)
+        b: [i64] = new_i64(n * n)
+        c: [i64] = new_i64(n * n)
+        fill_a(n, a)
+        fill_b(n, b)
+        rep: i64 = 0
+        while rep < 5:
+            zero(c)
+            start: f64 = time.now_seconds()
+            matmul(n, a, b, c)
+            elapsed: f64 = time.now_seconds() - start
+            total: i64 = checksum(c)
+            print("n=" + to_str(n) + " rep=" + to_str(rep) + " time=" + to_str(elapsed) + " checksum=" + to_str(total))
+            rep = rep + 1
+        si = si + 1

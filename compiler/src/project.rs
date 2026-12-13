@@ -21,6 +21,8 @@ pub struct SourceFile {
 pub struct LoadedProgram {
     pub program: Program,
     pub sources: Vec<SourceFile>,
+    /// Native (Rust/C) libraries that must be compiled and linked.
+    pub native_units: Vec<NativeUnit>,
 }
 
 #[derive(Debug, Clone)]
@@ -29,6 +31,55 @@ pub struct Manifest {
     pub name: String,
     pub entry: PathBuf,
     pub dependencies: HashMap<String, PathBuf>,
+    pub native: Option<NativeConfig>,
+}
+
+/// A function exported by a native package, declared in Gold.toml.
+#[derive(Debug, Clone)]
+pub struct NativeFunction {
+    pub name: String,
+    pub params: Vec<ast::Type>,
+    pub ret: ast::Type,
+    /// Import names that expose this function. Empty means every name that
+    /// resolves to the package (used for merged standard-library packages).
+    pub names: Vec<String>,
+}
+
+/// `[native]` table of a Gold.toml: the package is implemented in Rust.
+#[derive(Debug, Clone)]
+pub struct NativeConfig {
+    pub language: String,
+    /// Rust source path relative to the package root.
+    pub source: PathBuf,
+    pub functions: Vec<NativeFunction>,
+}
+
+/// Where a native package's Rust source lives.
+#[derive(Debug, Clone)]
+pub enum RustSource {
+    /// Source embedded in the compiler (standard library packages).
+    Embedded(&'static str),
+    /// Source file inside a path dependency.
+    Path(PathBuf),
+}
+
+/// A resolved native package ready to be compiled and linked.
+#[derive(Debug, Clone)]
+pub struct NativePackage {
+    /// Crate/library name used for the build output and deduplication.
+    pub lib_name: String,
+    pub source: RustSource,
+    /// Cargo.toml to build with `cargo` instead of plain `rustc`.
+    pub cargo_toml: Option<PathBuf>,
+    pub functions: Vec<NativeFunction>,
+}
+
+/// One native library to build during `melt build`.
+#[derive(Debug, Clone)]
+pub struct NativeUnit {
+    pub lib_name: String,
+    pub source: RustSource,
+    pub cargo_toml: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -36,6 +87,10 @@ struct ModuleLocation {
     path: PathBuf,
     package_root: Option<PathBuf>,
     embedded_source: Option<&'static str>,
+    native: Option<NativePackage>,
+    /// LLVM symbol prefix for this module's functions (`{prefix}__{fn}`).
+    /// For native packages this is the canonical package name.
+    symbol_prefix: String,
 }
 
 #[derive(Clone)]
@@ -49,6 +104,7 @@ struct Loader {
     loaded: HashMap<String, ModuleInfo>,
     active: HashSet<String>,
     next_module_id: usize,
+    native_units: Vec<NativeUnit>,
 }
 
 pub fn load_program(source_path: &Path) -> Result<LoadedProgram, MeltError> {
@@ -66,6 +122,8 @@ pub fn load_program(source_path: &Path) -> Result<LoadedProgram, MeltError> {
         path,
         package_root: manifest.map(|manifest| manifest.root),
         embedded_source: None,
+        native: None,
+        symbol_prefix: String::new(),
     };
     let mut loader = Loader {
         sources: Vec::new(),
@@ -73,6 +131,7 @@ pub fn load_program(source_path: &Path) -> Result<LoadedProgram, MeltError> {
         loaded: HashMap::new(),
         active: HashSet::new(),
         next_module_id: 0,
+        native_units: Vec::new(),
     };
     loader.load_module(location, true)?;
     Ok(LoadedProgram {
@@ -81,6 +140,7 @@ pub fn load_program(source_path: &Path) -> Result<LoadedProgram, MeltError> {
             functions: loader.functions,
         },
         sources: loader.sources,
+        native_units: loader.native_units,
     })
 }
 
@@ -101,6 +161,9 @@ impl Loader {
             return Ok(info.clone());
         }
         self.active.insert(key.clone());
+        if let Some(native) = location.native.clone() {
+            return self.load_native_module(location, native, key, root);
+        }
         let source = match location.embedded_source {
             Some(source) => source.to_owned(),
             None => fs::read_to_string(&location.path).map_err(|error| {
@@ -184,16 +247,91 @@ impl Loader {
         Ok(info)
     }
 
+    /// Register a native package: synthesize signature-only function
+    /// declarations (`native: true`) so calls type-check and lower to direct
+    /// symbol references, and queue the Rust library for the link step.
+    fn load_native_module(
+        &mut self,
+        location: ModuleLocation,
+        native: NativePackage,
+        key: String,
+        root: bool,
+    ) -> Result<ModuleInfo, MeltError> {
+        let _ = root;
+        let source_id = self.sources.len();
+        self.sources.push(SourceFile {
+            path: location.path.clone(),
+            text: format!("// native package {}\n", native.lib_name),
+        });
+        let span = lexer::Span {
+            source_id,
+            line: 1,
+            column: 1,
+        };
+        for function in &native.functions {
+            if !function.names.is_empty()
+                && !function.names.iter().any(|n| n == &location.symbol_prefix)
+            {
+                continue;
+            }
+            self.functions.push(Function {
+                name: format!("{}__{}", location.symbol_prefix, function.name),
+                parameters: function
+                    .params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ty)| ast::Parameter {
+                        name: format!("arg{index}"),
+                        ty: *ty,
+                        span,
+                    })
+                    .collect(),
+                return_type: function.ret,
+                body: Vec::new(),
+                native: true,
+                span,
+            });
+        }
+        if !self
+            .native_units
+            .iter()
+            .any(|unit| unit.lib_name == native.lib_name)
+        {
+            self.native_units.push(NativeUnit {
+                lib_name: native.lib_name.clone(),
+                source: native.source.clone(),
+                cargo_toml: native.cargo_toml.clone(),
+            });
+        }
+        self.active.remove(&key);
+        let info = ModuleInfo {
+            prefix: location.symbol_prefix.clone(),
+        };
+        self.loaded.insert(key, info.clone());
+        Ok(info)
+    }
+
     fn resolve_import(
         &self,
         import: &ast::Import,
         current: &ModuleLocation,
     ) -> Result<ModuleLocation, MeltError> {
-        if let Some(source) = standard_package(&import.name) {
+        if let Some(stdlib) = stdlib_native(&import.name) {
             return Ok(ModuleLocation {
-                path: PathBuf::from(format!("<Gold standard package {}>", import.name)),
+                path: PathBuf::from(format!("<native package {}>", stdlib.name)),
                 package_root: None,
-                embedded_source: Some(source),
+                embedded_source: None,
+                native: Some(stdlib.package().map_err(|message| {
+                    self.render(Diagnostic {
+                        code: "E0406",
+                        message,
+                        span: import.span,
+                        help: None,
+                    })
+                })?),
+                // Symbols are namespaced by the name used in `import`, so
+                // legacy `g*` names keep their exact original signatures.
+                symbol_prefix: import.name.clone(),
             });
         }
 
@@ -202,6 +340,31 @@ impl Loader {
             if manifest_path.is_file() {
                 let manifest = read_manifest(&manifest_path)?;
                 if let Some(package_root) = manifest.dependencies.get(&import.name) {
+                    let dep_manifest_path = package_root.join(MANIFEST_FILE);
+                    if dep_manifest_path.is_file() {
+                        let dep_manifest = read_manifest(&dep_manifest_path)?;
+                        if let Some(config) = &dep_manifest.native {
+                            let native = native_package(&dep_manifest, config, &import.name)
+                                .map_err(|message| {
+                                    self.render(Diagnostic {
+                                        code: "E0402",
+                                        message,
+                                        span: import.span,
+                                        help: Some(
+                                            "check the [native] table in this dependency"
+                                                .to_owned(),
+                                        ),
+                                    })
+                                })?;
+                            return Ok(ModuleLocation {
+                                path: dep_manifest_path,
+                                package_root: Some(package_root.clone()),
+                                embedded_source: None,
+                                native: Some(native),
+                                symbol_prefix: import.name.clone(),
+                            });
+                        }
+                    }
                     let entry = package_entry(package_root).map_err(|message| {
                         self.render(Diagnostic {
                             code: "E0402",
@@ -216,6 +379,8 @@ impl Loader {
                         path: entry,
                         package_root: Some(package_root.clone()),
                         embedded_source: None,
+                        native: None,
+                        symbol_prefix: String::new(),
                     });
                 }
             }
@@ -233,6 +398,8 @@ impl Loader {
                         path: candidate,
                         package_root: current.package_root.clone(),
                         embedded_source: None,
+                        native: None,
+                        symbol_prefix: String::new(),
                     });
                 }
             }
@@ -381,27 +548,211 @@ pub fn validate_source_extension(path: &Path) -> Result<(), MeltError> {
     }
 }
 
-fn standard_package(name: &str) -> Option<&'static str> {
-    match name {
-        "gmath" => Some(include_str!("../../packages/gmath/src/lib.gold")),
-        "gstats" => Some(include_str!("../../packages/gstats/src/lib.gold")),
-        "gterm" => Some(include_str!("../../packages/gterm/src/lib.gold")),
-        "gvec2" => Some(include_str!("../../packages/gvec2/src/lib.gold")),
-        "gunit" => Some(include_str!("../../packages/gunit/src/lib.gold")),
-        "garray" => Some(include_str!("../../packages/garray/src/lib.gold")),
-        "gwindow" => Some(include_str!("../../packages/gwindow/src/lib.gold")),
-        "gtime" => Some(include_str!("../../packages/gtime/src/lib.gold")),
-        "grand" => Some(include_str!("../../packages/grand/src/lib.gold")),
-        "gtensor" => Some(include_str!("../../packages/gtensor/src/lib.gold")),
-        "gtext" => Some(include_str!("../../packages/gtext/src/lib.gold")),
-        "gfile" => Some(include_str!("../../packages/gfile/src/lib.gold")),
-        "gnn" => Some(include_str!("../../packages/gnn/src/lib.gold")),
-        _ => None,
+/// A standard-library package implemented in Rust and embedded in the
+/// compiler. `name` is the canonical package name; legacy `g*` import names
+/// resolve to the same package so old code keeps working.
+struct StdNative {
+    name: &'static str,
+    toml: &'static str,
+    rust: &'static str,
+}
+
+impl StdNative {
+    fn package(&self) -> Result<NativePackage, String> {
+        let value: toml::Value = self
+            .toml
+            .parse()
+            .map_err(|error| format!("invalid embedded manifest for `{}`: {error}", self.name))?;
+        let config = native_config_from_value(&value)
+            .map_err(|message| format!("invalid embedded manifest for `{}`: {message}", self.name))?
+            .ok_or_else(|| format!("embedded package `{}` has no [native] table", self.name))?;
+        Ok(NativePackage {
+            lib_name: self.name.to_owned(),
+            source: RustSource::Embedded(self.rust),
+            cargo_toml: None,
+            functions: config.functions,
+        })
     }
 }
 
+fn stdlib_native(name: &str) -> Option<StdNative> {
+    let (name, toml, rust) = match name {
+        "math" | "gmath" | "gstats" | "gvec2" | "gunit" | "gtensor" | "grand" | "garray" => (
+            "math",
+            include_str!("../../packages/math/Gold.toml"),
+            include_str!("../../packages/math/src/lib.rs"),
+        ),
+        "text" | "gtext" | "gtoken" | "gmarkov" => (
+            "text",
+            include_str!("../../packages/text/Gold.toml"),
+            include_str!("../../packages/text/src/lib.rs"),
+        ),
+        "time" | "gtime" => (
+            "time",
+            include_str!("../../packages/time/Gold.toml"),
+            include_str!("../../packages/time/src/lib.rs"),
+        ),
+        "term" | "gterm" => (
+            "term",
+            include_str!("../../packages/term/Gold.toml"),
+            include_str!("../../packages/term/src/lib.rs"),
+        ),
+        "file" | "gfile" => (
+            "file",
+            include_str!("../../packages/file/Gold.toml"),
+            include_str!("../../packages/file/src/lib.rs"),
+        ),
+        "nn" | "gnn" => (
+            "nn",
+            include_str!("../../packages/nn/Gold.toml"),
+            include_str!("../../packages/nn/src/lib.rs"),
+        ),
+        "window" | "gwindow" => (
+            "window",
+            include_str!("../../packages/window/Gold.toml"),
+            include_str!("../../packages/window/src/lib.rs"),
+        ),
+        _ => return None,
+    };
+    Some(StdNative { name, toml, rust })
+}
+
+/// Build a NativePackage from a path dependency's parsed manifest.
+/// `symbol` is the dependency name used in `import` statements; exported
+/// symbols are `{symbol}__{function}`.
+fn native_package(
+    manifest: &Manifest,
+    config: &NativeConfig,
+    symbol: &str,
+) -> Result<NativePackage, String> {
+    if config.language != "rust" {
+        return Err(format!(
+            "unsupported native language `{}`; only `rust` is supported",
+            config.language
+        ));
+    }
+    let source = manifest.root.join(&config.source);
+    if !source.is_file() {
+        return Err(format!("native source not found: {}", source.display()));
+    }
+    let cargo_toml = manifest.root.join("Cargo.toml");
+    let lib_name = manifest
+        .name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    let _ = symbol;
+    Ok(NativePackage {
+        lib_name,
+        source: RustSource::Path(source),
+        cargo_toml: cargo_toml.is_file().then_some(cargo_toml),
+        functions: config.functions.clone(),
+    })
+}
+
+fn type_from_name(name: &str) -> Option<ast::Type> {
+    Some(match name {
+        "i64" => ast::Type::I64,
+        "f64" => ast::Type::F64,
+        "bool" => ast::Type::Bool,
+        "str" => ast::Type::Str,
+        "unit" => ast::Type::Unit,
+        "[i64]" => ast::Type::ArrayI64,
+        "[f64]" => ast::Type::ArrayF64,
+        "[bool]" => ast::Type::ArrayBool,
+        "[str]" => ast::Type::ArrayStr,
+        _ => return None,
+    })
+}
+
+/// Parse the `[native]` + `[[native.function]]` tables of a manifest value.
+fn native_config_from_value(value: &toml::Value) -> Result<Option<NativeConfig>, String> {
+    let Some(native) = value.get("native") else {
+        return Ok(None);
+    };
+    let table = native
+        .as_table()
+        .ok_or_else(|| "`native` must be a TOML table".to_owned())?;
+    let language = table
+        .get("language")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("rust")
+        .to_owned();
+    let source = table
+        .get("source")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("src/lib.rs");
+    let mut functions = Vec::new();
+    if let Some(entries) = table.get("function") {
+        let entries = entries
+            .as_array()
+            .ok_or_else(|| "`native.function` must be an array of tables".to_owned())?;
+        for entry in entries {
+            let entry = entry
+                .as_table()
+                .ok_or_else(|| "each `native.function` must be a table".to_owned())?;
+            let name = entry
+                .get("name")
+                .and_then(toml::Value::as_str)
+                .ok_or_else(|| "`native.function` entry is missing `name`".to_owned())?;
+            let mut params = Vec::new();
+            if let Some(list) = entry.get("params") {
+                for param in list
+                    .as_array()
+                    .ok_or_else(|| format!("`{name}` params must be an array of types"))?
+                {
+                    let text = param
+                        .as_str()
+                        .ok_or_else(|| format!("`{name}` param types must be strings"))?;
+                    params.push(
+                        type_from_name(text).ok_or_else(|| {
+                            format!("`{name}` has unknown parameter type `{text}`")
+                        })?,
+                    );
+                }
+            }
+            let ret_text = entry
+                .get("returns")
+                .and_then(toml::Value::as_str)
+                .unwrap_or("unit");
+            let ret = type_from_name(ret_text)
+                .ok_or_else(|| format!("`{name}` has unknown return type `{ret_text}`"))?;
+            let mut names = Vec::new();
+            if let Some(list) = entry.get("names") {
+                for item in list
+                    .as_array()
+                    .ok_or_else(|| format!("`{name}` names must be an array of strings"))?
+                {
+                    names.push(
+                        item.as_str()
+                            .ok_or_else(|| format!("`{name}` names must be strings"))?
+                            .to_owned(),
+                    );
+                }
+            }
+            functions.push(NativeFunction {
+                name: name.to_owned(),
+                params,
+                ret,
+                names,
+            });
+        }
+    }
+    Ok(Some(NativeConfig {
+        language,
+        source: PathBuf::from(source),
+        functions,
+    }))
+}
+
 fn location_key(location: &ModuleLocation) -> String {
-    if location.embedded_source.is_some() {
+    let base = if location.embedded_source.is_some() || location.native.is_some() {
         location.path.to_string_lossy().into_owned()
     } else {
         location
@@ -410,6 +761,11 @@ fn location_key(location: &ModuleLocation) -> String {
             .unwrap_or_else(|_| location.path.clone())
             .to_string_lossy()
             .into_owned()
+    };
+    if location.native.is_some() {
+        format!("{base}#{}", location.symbol_prefix)
+    } else {
+        base
     }
 }
 
@@ -422,6 +778,17 @@ pub fn package_entry(root: &Path) -> Result<PathBuf, String> {
         ));
     }
     let manifest = read_manifest(&manifest_path).map_err(|error| error.to_string())?;
+    if let Some(config) = &manifest.native {
+        let source = root.join(&config.source);
+        if source.is_file() {
+            return Ok(source);
+        }
+        return Err(format!(
+            "native source not found for `{}`: {}",
+            manifest.name,
+            source.display()
+        ));
+    }
     let entry = root.join("src").join("lib.gold");
     if entry.is_file() {
         return Ok(entry);
@@ -486,11 +853,13 @@ pub fn read_manifest(path: &Path) -> Result<Manifest, MeltError> {
             }
         }
     }
+    let native = native_config_from_value(&value).map_err(MeltError::Io)?;
     Ok(Manifest {
         root,
         name: name.to_owned(),
         entry: PathBuf::from(entry),
         dependencies,
+        native,
     })
 }
 
@@ -554,7 +923,7 @@ pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), Mel
             "`{name}` is not a valid Gold package name; use letters, digits, and underscores"
         )));
     }
-    if standard_package(name).is_some() {
+    if stdlib_native(name).is_some() {
         return Err(MeltError::Io(format!(
             "`{name}` is a built-in Gold package; import it directly without `melt add`"
         )));
@@ -575,7 +944,9 @@ pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), Mel
         ))
     })?;
     let package_entry_path = package_entry(&absolute_dependency).map_err(MeltError::Io)?;
-    validate_source_extension(&package_entry_path)?;
+    if package_entry_path.extension().and_then(|e| e.to_str()) != Some("rs") {
+        validate_source_extension(&package_entry_path)?;
+    }
     let text = fs::read_to_string(&manifest_path)?;
     let mut value: toml::Value = text.parse().map_err(|error| {
         MeltError::Io(format!(

@@ -2,7 +2,7 @@
 
 Gold is an indentation-based, statically typed programming language. Melt is its compiler. Melt checks Gold source, lowers it to LLVM IR, and invokes Clang to produce a native executable. The executable does not need Melt or a Gold runtime to run.
 
-The preferred source extension is `.gold`. Existing `.gld` files remain supported. Package code is Gold source too: importing a package loads its Gold functions, type-checks them with the program, and compiles everything into one executable.
+The preferred source extension is `.gold`. Existing `.gld` files remain supported. Packages come in two flavors: Gold packages (compiled from source with the program) and Rust packages (compiled to a static library and linked in). The first-party standard library is written in Rust.
 
 ## Quick start
 
@@ -37,22 +37,22 @@ version = "0.1.0"
 entry = "src/main.gold"
 
 [dependencies]
-gmath = { path = "../../packages/gmath" }
+my_math = { path = "../my-math" }
 ```
 
-Add a local Gold package using `melt add NAME --path PATH`. A package directory contains `Gold.toml` and `src/lib.gold`. Dependencies can themselves import other Gold packages declared in their manifest. Paths are relative to the manifest that declares them. Package functions are linked into the consuming program; no package runtime is needed.
+Add a local package using `melt add NAME --path PATH`. A Gold package directory contains `Gold.toml` and `src/lib.gold`; a Rust package contains `Gold.toml` with a `[native]` table and `src/lib.rs`. Dependencies can themselves import other packages declared in their manifest. Paths are relative to the manifest that declares them. Package functions are linked into the consuming program; no package runtime is needed.
 
 ```gold
-import gmath as math
-import gstats
+import math
+import text
 
 fn main():
     distance: i64 = math.abs_i64(-12)
     print(distance)
-    print(gstats.mean2(10.0, 14.0))
+    print(math.mean2(10.0, 14.0))
 ```
 
-The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, `gtime`, `grand`, `gtensor`, `gtext`, `gfile`, `gnn`, and `gwindow` as first-party packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). On Windows, `gwindow` opens native message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry and arbitrary native C/ABI bindings are not part of this release.
+The compiler includes `math`, `text`, `nn`, `file`, `time`, `term`, and `window` as first-party packages, implemented in Rust under [`packages/`](packages/). They can be imported without adding a dependency; their APIs are in [the package catalog](docs/packages.md). The legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases with their original function sets. On Windows, `window` opens native windows with canvas drawing and label/button/entry widgets plus message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry is not part of this release.
 
 ## Language
 

@@ -19,6 +19,9 @@ pub struct Function {
     pub parameters: Vec<Parameter>,
     pub return_type: Type,
     pub body: Vec<Statement>,
+    /// True for native package declarations: signature only, no Gold body.
+    /// Calls link against a symbol exported by a compiled Rust/C library.
+    pub native: bool,
     pub span: Span,
 }
 

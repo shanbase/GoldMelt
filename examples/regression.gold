@@ -1,4 +1,4 @@
-import grand
+import math
 
 # Tiny demonstration: learn y = w*x + b from noisy samples generated
 # at runtime. This is the same gradient descent as a real training
@@ -8,12 +8,12 @@ fn main():
     xs: [f64] = new_f64(count)
     ys: [f64] = new_f64(count)
 
-    grand.seed(99)
+    math.seed(99)
     index: i64 = 0
     while index < count:
         x: f64 = to_f64(index) / 10.0
         xs[index] = x
-        ys[index] = 3.0 * x + 7.0 + (grand.range_f64(-1.0, 1.0))
+        ys[index] = 3.0 * x + 7.0 + (math.range_f64(-1.0, 1.0))
         index = index + 1
 
     w: f64 = 0.0

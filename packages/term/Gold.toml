@@ -1,0 +1,34 @@
+[package]
+name = "term"
+version = "0.1.0"
+
+# Terminal output helpers. Implemented in Rust (src/lib.rs); `term` is the
+# new name, `gterm` remains as an alias.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "say"
+params = ["str"]
+names = ["term", "gterm"]
+
+[[native.function]]
+name = "show_i64"
+params = ["i64"]
+names = ["term", "gterm"]
+
+[[native.function]]
+name = "show_f64"
+params = ["f64"]
+names = ["term", "gterm"]
+
+[[native.function]]
+name = "show_bool"
+params = ["bool"]
+names = ["term", "gterm"]
+
+[[native.function]]
+name = "blank_line"
+names = ["term", "gterm"]

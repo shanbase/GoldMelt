@@ -11,6 +11,7 @@ use melt::{codegen, diagnostics, project, semantic, toolchain};
 
 const MEMORY_RUNTIME: &str = include_str!("runtime/memory.c");
 const PLATFORM_RUNTIME: &str = include_str!("runtime/platform.c");
+const GUI_RUNTIME: &str = include_str!("runtime/gui.c");
 
 #[derive(Parser)]
 #[command(
@@ -44,6 +45,11 @@ enum Commands {
     Run {
         /// Gold source file, executable, or project entry point.
         source: Option<PathBuf>,
+        #[arg(long)]
+        release: bool,
+        /// Suppress compiler progress output; only the program's own output is shown.
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Create a Gold project or package in a directory.
     Init {
@@ -85,7 +91,7 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             output,
         }) => {
             let source = resolve_source(source)?;
-            compile(&source, output.as_deref(), release)?;
+            compile(&source, output.as_deref(), release, false)?;
         }
         Some(Commands::Check { source }) => {
             let source = resolve_source(source)?;
@@ -97,13 +103,17 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
                 checked.function_count
             );
         }
-        Some(Commands::Run { source }) => {
+        Some(Commands::Run {
+            source,
+            release,
+            quiet,
+        }) => {
             let source = match source {
                 Some(path) => path,
                 None => project::manifest_entry(None)?,
             };
             if is_gold_source(&source) {
-                let result = compile(&source, None, false)?;
+                let result = compile(&source, None, release, quiet)?;
                 run_executable(&result)?;
             } else {
                 run_executable(&source)?;
@@ -163,20 +173,27 @@ fn compile(
     source_path: &Path,
     output: Option<&Path>,
     release: bool,
+    quiet: bool,
 ) -> Result<PathBuf, diagnostics::MeltError> {
     let build_started = Instant::now();
-    println!("Compiling Gold program {}", source_path.display());
-    println!("  [1/4] Loading and parsing Gold modules");
+    if !quiet {
+        println!("Compiling Gold program {}", source_path.display());
+        println!("  [1/4] Loading and parsing Gold modules");
+    }
     let loaded = project::load_program(source_path)?;
-    println!(
-        "  [2/4] Type checking {} source file(s), {} function(s)",
-        loaded.sources.len(),
-        loaded.program.functions.len()
-    );
+    if !quiet {
+        println!(
+            "  [2/4] Type checking {} source file(s), {} function(s)",
+            loaded.sources.len(),
+            loaded.program.functions.len()
+        );
+    }
     semantic::check(&loaded.program)
         .map_err(|error| project::render_diagnostic(&loaded.sources, error))?;
 
-    println!("  [3/4] Generating LLVM IR");
+    if !quiet {
+        println!("  [3/4] Generating LLVM IR");
+    }
     let ir = codegen::emit(&loaded.program)
         .map_err(|error| project::render_diagnostic(&loaded.sources, error))?;
     let build_dir = Path::new(".melt").join("build");
@@ -190,6 +207,26 @@ fn compile(
     fs::write(&runtime_path, MEMORY_RUNTIME)?;
     let platform_path = build_dir.join(format!("{}.platform.c", stem.to_string_lossy()));
     fs::write(&platform_path, PLATFORM_RUNTIME)?;
+    let gui_path = build_dir.join(format!("{}.gui.c", stem.to_string_lossy()));
+    fs::write(&gui_path, GUI_RUNTIME)?;
+
+    // Native (Rust) packages: compile each to a static library that the
+    // linker resolves `{package}__{function}` symbols against.
+    let mut native_libs = Vec::new();
+    if !loaded.native_units.is_empty() && !quiet {
+        println!(
+            "  [3/4] Building {} native package(s) with Rust",
+            loaded.native_units.len()
+        );
+    }
+    for unit in &loaded.native_units {
+        let library = toolchain::build_native_unit(unit, &build_dir, release)
+            .map_err(diagnostics::MeltError::Backend)?;
+        if !quiet {
+            println!("      {} -> {}", unit.lib_name, library.display());
+        }
+        native_libs.push(library);
+    }
     let executable = output.map(Path::to_path_buf).unwrap_or_else(|| {
         let name = if cfg!(windows) {
             format!("{}.exe", stem.to_string_lossy())
@@ -204,7 +241,9 @@ fn compile(
         fs::create_dir_all(parent)?;
     }
 
-    println!("  [4/4] Linking native executable with Clang");
+    if !quiet {
+        println!("  [4/4] Linking native executable with Clang");
+    }
     let clang = toolchain::resolve_clang().map_err(diagnostics::MeltError::Io)?;
     let clang_version = Command::new(&clang)
         .arg("--version")
@@ -219,20 +258,41 @@ fn compile(
         })
         .filter(|version| !version.is_empty())
         .unwrap_or_else(|| clang.display().to_string());
-    println!("      {clang_version}");
+    if !quiet {
+        println!("      {clang_version}");
+    }
     let mut command = Command::new(&clang);
     command
         .arg(&ir_path)
         .arg(&runtime_path)
         .arg(&platform_path)
+        .arg(&gui_path)
+        .args(&native_libs)
         .arg("-o")
         .arg(&executable);
     #[cfg(windows)]
-    command.arg("-luser32");
+    {
+        command.arg("-luser32").arg("-lgdi32");
+        if !native_libs.is_empty() {
+            // Rust's std on MSVC needs these system libraries; a plain C
+            // link does not pull them in.
+            for lib in [
+                "dbghelp",
+                "ntdll",
+                "synchronization",
+                "userenv",
+                "ws2_32",
+                "bcrypt",
+                "advapi32",
+            ] {
+                command.arg(format!("-l{lib}"));
+            }
+        }
+    }
     #[cfg(not(windows))]
     command.arg("-lm");
     if release {
-        command.arg("-O2");
+        command.arg("-O3");
     } else {
         command.arg("-O0").arg("-g");
     }
@@ -246,30 +306,35 @@ fn compile(
         let stderr = String::from_utf8_lossy(&result.stderr);
         let stdout = String::from_utf8_lossy(&result.stdout);
         return Err(diagnostics::MeltError::Backend(format!(
-            "command: {} {} {} {} -o {}\nexit status: {}\n{}{}",
+            "command: {} {} {} {} {} -o {}\nexit status: {}\n{}{}",
             clang.display(),
             ir_path.display(),
             runtime_path.display(),
             platform_path.display(),
+            gui_path.display(),
             executable.display(),
             result.status,
             stdout,
             stderr
         )));
     }
-    for stream in [&result.stdout, &result.stderr] {
-        let text = String::from_utf8_lossy(stream);
-        if !text.trim().is_empty() {
-            eprint!("{text}");
+    if !quiet {
+        for stream in [&result.stdout, &result.stderr] {
+            let text = String::from_utf8_lossy(stream);
+            if !text.trim().is_empty() {
+                eprint!("{text}");
+            }
         }
     }
-    println!(
-        "Finished {} build in {:.2}s",
-        if release { "release" } else { "debug" },
-        build_started.elapsed().as_secs_f64()
-    );
-    println!("  executable: {}", executable.display());
-    println!("  LLVM IR:    {}", ir_path.display());
+    if !quiet {
+        println!(
+            "Finished {} build in {:.2}s",
+            if release { "release" } else { "debug" },
+            build_started.elapsed().as_secs_f64()
+        );
+        println!("  executable: {}", executable.display());
+        println!("  LLVM IR:    {}", ir_path.display());
+    }
     Ok(executable)
 }
 
