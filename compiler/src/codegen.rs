@@ -115,8 +115,14 @@ impl Module {
         locals.sort_by(|a, b| a.0.cmp(&b.0));
         for (index, (name, ty)) in locals.iter().enumerate() {
             let slot = format!("%local{index}");
-            output.push_str(&format!("  {slot} = alloca {}\n", llvm_type(ty)));
-            values.insert(name.clone(), Value { ty, repr: slot });
+            output.push_str(&format!("  {slot} = alloca {}\n", llvm_type(*ty)));
+            values.insert(
+                name.clone(),
+                Value {
+                    ty: *ty,
+                    repr: slot,
+                },
+            );
         }
         let ended = self.block(&function.body, &mut values, &mut output, is_main)?;
         if !ended {
