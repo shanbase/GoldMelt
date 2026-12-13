@@ -1,0 +1,35 @@
+{
+  "name": "gold-language",
+  "displayName": "Gold Language",
+  "description": "TextMate syntax highlighting for the Gold programming language.",
+  "version": "0.1.0",
+  "publisher": "goldmelt-local",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gold",
+        "aliases": [
+          "Gold",
+          "gold"
+        ],
+        "extensions": [
+          ".gld",
+          ".gold"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gold",
+        "scopeName": "source.gold",
+        "path": "./syntaxes/gold.tmLanguage.json"
+      }
+    ]
+  }
+}

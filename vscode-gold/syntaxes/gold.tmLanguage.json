@@ -1,0 +1,210 @@
+{
+  "scopeName": "source.gold",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#function-declaration"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#word-operators"
+    },
+    {
+      "include": "#type-annotation"
+    },
+    {
+      "include": "#booleans"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#builtins"
+    },
+    {
+      "include": "#function-call"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "name": "comment.line.number-sign.gold",
+      "begin": "#",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.gold"
+        }
+      },
+      "end": "$"
+    },
+    "strings": {
+      "name": "string.quoted.double.gold",
+      "begin": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.gold"
+        }
+      },
+      "end": "\"",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.gold"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.gold",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "function-declaration": {
+      "name": "meta.function.gold",
+      "match": "\\b(fn)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(?=\\()",
+      "captures": {
+        "1": {
+          "name": "storage.type.function.gold"
+        },
+        "2": {
+          "name": "entity.name.function.gold"
+        }
+      }
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.gold",
+          "match": "\\b(if|else|while|for|in)\\b"
+        },
+        {
+          "name": "keyword.declaration.gold",
+          "match": "\\b(fn|let|return)\\b"
+        },
+        {
+          "name": "keyword.control.import.gold",
+          "match": "\\b(import|as)\\b"
+        }
+      ]
+    },
+    "word-operators": {
+      "name": "keyword.operator.word.gold",
+      "match": "\\b(and|or|not)\\b"
+    },
+    "type-annotation": {
+      "name": "meta.type.gold",
+      "begin": "(:|->)[ \\t]*",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.separator.type.gold"
+        }
+      },
+      "end": "(?=,|\\)|=|:|\\]|$)",
+      "patterns": [
+        {
+          "include": "#array-type"
+        },
+        {
+          "include": "#primitive-type"
+        }
+      ]
+    },
+    "array-type": {
+      "name": "meta.type.array.gold",
+      "begin": "\\[",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.brackets.begin.gold"
+        }
+      },
+      "end": "\\]",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.brackets.end.gold"
+        }
+      },
+      "patterns": [
+        {
+          "name": "invalid.illegal.type.nested-array.gold",
+          "begin": "\\[",
+          "beginCaptures": {
+            "0": {
+              "name": "invalid.illegal.type.nested-array.gold"
+            }
+          },
+          "end": "\\]"
+        },
+        {
+          "include": "#array-element-type"
+        },
+        {
+          "name": "invalid.illegal.type.array-element.gold",
+          "match": "\\b(?!i64\\b|f64\\b|bool\\b|str\\b)[A-Za-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "array-element-type": {
+      "name": "storage.type.primitive.array.gold",
+      "match": "\\b(i64|f64|bool|str)\\b"
+    },
+    "primitive-type": {
+      "name": "storage.type.primitive.gold",
+      "match": "\\b(i64|f64|bool|str|unit)\\b"
+    },
+    "booleans": {
+      "name": "constant.language.boolean.gold",
+      "match": "\\b(true|false)\\b"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.gold",
+          "match": "\\b[0-9]+\\.[0-9]+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.gold",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "name": "support.function.builtin.gold",
+      "match": "\\b(print|assert|len|to_f64|to_i64)\\b(?=[ \\t]*\\()"
+    },
+    "function-call": {
+      "name": "entity.name.function.gold",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=[ \\t]*\\()"
+    },
+    "operators": {
+      "name": "keyword.operator.gold",
+      "match": "->|\\.\\.|==|!=|<=|>=|[=+*/%<>-]"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.group.gold",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.section.brackets.gold",
+          "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.separator.gold",
+          "match": "[:,.]"
+        }
+      ]
+    }
+  }
+}
