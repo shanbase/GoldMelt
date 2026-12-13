@@ -1,0 +1,367 @@
+use crate::{
+    ast::*,
+    diagnostics::Diagnostic,
+    lexer::{Kind, Token},
+};
+
+pub fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
+    Parser { tokens, cursor: 0 }.program()
+}
+
+struct Parser {
+    tokens: Vec<Token>,
+    cursor: usize,
+}
+
+impl Parser {
+    fn program(mut self) -> Result<Program, Diagnostic> {
+        let mut functions = Vec::new();
+        self.skip_newlines();
+        while !self.at(&Kind::Eof) {
+            functions.push(self.function()?);
+            self.skip_newlines();
+        }
+        if functions.is_empty() {
+            return Err(self.error("E0100", "expected at least one function", None));
+        }
+        Ok(Program { functions })
+    }
+
+    fn function(&mut self) -> Result<Function, Diagnostic> {
+        let start = self
+            .expect(
+                &Kind::Fn,
+                "expected a function declaration beginning with `fn`",
+            )?
+            .span;
+        let name = self.take_name("expected function name")?;
+        self.expect(&Kind::LParen, "expected `(` after function name")?;
+        let mut parameters = Vec::new();
+        if !self.at(&Kind::RParen) {
+            loop {
+                let token = self.current().clone();
+                let param_name = self.take_name("expected parameter name")?;
+                self.expect(&Kind::Colon, "expected `:` after parameter name")?;
+                let ty = self.type_name()?;
+                parameters.push(Parameter {
+                    name: param_name,
+                    ty,
+                    span: token.span,
+                });
+                if !self.consume(&Kind::Comma) {
+                    break;
+                }
+            }
+        }
+        self.expect(&Kind::RParen, "expected `)` after parameters")?;
+        let return_type = if self.consume(&Kind::Arrow) {
+            self.type_name()?
+        } else {
+            Type::Unit
+        };
+        self.expect(&Kind::Colon, "expected `:` before function body")?;
+        let body = self.block()?;
+        Ok(Function {
+            name,
+            parameters,
+            return_type,
+            body,
+            span: start,
+        })
+    }
+
+    fn type_name(&mut self) -> Result<Type, Diagnostic> {
+        let token = self.current().clone();
+        let name = self.take_name("expected a type name")?;
+        match name.as_str() {
+            "i64" => Ok(Type::I64),
+            "f64" => Ok(Type::F64),
+            "bool" => Ok(Type::Bool),
+            "str" => Ok(Type::Str),
+            "unit" => Ok(Type::Unit),
+            _ => Err(Diagnostic {
+                code: "E0101",
+                message: format!("unknown type `{name}`"),
+                span: token.span,
+                help: Some("supported types are i64, f64, bool, str, and unit".to_owned()),
+            }),
+        }
+    }
+
+    fn block(&mut self) -> Result<Vec<Statement>, Diagnostic> {
+        self.expect(&Kind::Newline, "expected a newline after `:`")?;
+        self.expect(&Kind::Indent, "expected an indented block")?;
+        self.skip_newlines();
+        let mut statements = Vec::new();
+        while !self.at(&Kind::Dedent) && !self.at(&Kind::Eof) {
+            statements.push(self.statement()?);
+            self.skip_newlines();
+        }
+        self.expect(&Kind::Dedent, "expected the block to end")?;
+        if statements.is_empty() {
+            return Err(self.error(
+                "E0102",
+                "block cannot be empty",
+                Some("add a statement or return"),
+            ));
+        }
+        Ok(statements)
+    }
+
+    fn statement(&mut self) -> Result<Statement, Diagnostic> {
+        let span = self.current().span;
+        let binding = matches!(&self.current().kind, Kind::Name(_))
+            && self
+                .tokens
+                .get(self.cursor + 1)
+                .is_some_and(|token| matches!(&token.kind, Kind::Colon | Kind::Equal));
+        let kind = if self.at(&Kind::Let) {
+            self.advance();
+            let name = self.take_name("expected variable name")?;
+            let annotation = if self.consume(&Kind::Colon) {
+                Some(self.type_name()?)
+            } else {
+                None
+            };
+            self.expect(&Kind::Equal, "expected `=` in variable declaration")?;
+            StatementKind::Let {
+                name,
+                annotation,
+                value: self.expression(0)?,
+            }
+        } else if binding {
+            let name = self.take_name("expected variable name")?;
+            if self.consume(&Kind::Colon) {
+                let annotation = Some(self.type_name()?);
+                self.expect(&Kind::Equal, "expected `=` in variable declaration")?;
+                StatementKind::Let {
+                    name,
+                    annotation,
+                    value: self.expression(0)?,
+                }
+            } else {
+                self.expect(&Kind::Equal, "expected `=` in assignment")?;
+                StatementKind::Assign {
+                    name,
+                    value: self.expression(0)?,
+                }
+            }
+        } else if self.consume(&Kind::Return) {
+            StatementKind::Return(if self.at(&Kind::Newline) {
+                None
+            } else {
+                Some(self.expression(0)?)
+            })
+        } else if self.consume(&Kind::If) {
+            let condition = self.expression(0)?;
+            self.expect(&Kind::Colon, "expected `:` after if condition")?;
+            let then_body = self.block()?;
+            self.skip_newlines();
+            let else_body = if self.consume(&Kind::Else) {
+                self.expect(&Kind::Colon, "expected `:` after else")?;
+                self.block()?
+            } else {
+                Vec::new()
+            };
+            StatementKind::If {
+                condition,
+                then_body,
+                else_body,
+            }
+        } else if self.consume(&Kind::While) {
+            let condition = self.expression(0)?;
+            self.expect(&Kind::Colon, "expected `:` after while condition")?;
+            StatementKind::While {
+                condition,
+                body: self.block()?,
+            }
+        } else {
+            let expression = self.expression(0)?;
+            if let ExpressionKind::Call {
+                name,
+                mut arguments,
+            } = expression.kind.clone()
+            {
+                if name == "print" && arguments.len() == 1 {
+                    StatementKind::Print(arguments.remove(0))
+                } else {
+                    StatementKind::Expr(expression)
+                }
+            } else {
+                StatementKind::Expr(expression)
+            }
+        };
+        if !self.at(&Kind::Newline) && !self.at(&Kind::Dedent) && !self.at(&Kind::Eof) {
+            return Err(self.error("E0103", "unexpected token after statement", None));
+        }
+        Ok(Statement { kind, span })
+    }
+
+    fn expression(&mut self, min_precedence: u8) -> Result<Expression, Diagnostic> {
+        let mut left = self.prefix()?;
+        loop {
+            let Some((op, precedence)) = self.binary_operator() else {
+                break;
+            };
+            if precedence < min_precedence {
+                break;
+            }
+            let span = self.current().span;
+            self.advance();
+            let right = self.expression(precedence + 1)?;
+            left = Expression {
+                kind: ExpressionKind::Binary {
+                    left: Box::new(left),
+                    op,
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Ok(left)
+    }
+
+    fn prefix(&mut self) -> Result<Expression, Diagnostic> {
+        let token = self.current().clone();
+        let kind = match token.kind {
+            Kind::Integer(value) => {
+                self.advance();
+                ExpressionKind::Integer(value)
+            }
+            Kind::Float(value) => {
+                self.advance();
+                ExpressionKind::Float(value)
+            }
+            Kind::String(value) => {
+                self.advance();
+                ExpressionKind::String(value)
+            }
+            Kind::True => {
+                self.advance();
+                ExpressionKind::Bool(true)
+            }
+            Kind::False => {
+                self.advance();
+                ExpressionKind::Bool(false)
+            }
+            Kind::Minus => {
+                self.advance();
+                ExpressionKind::Unary {
+                    op: UnaryOp::Negate,
+                    value: Box::new(self.expression(7)?),
+                }
+            }
+            Kind::Not => {
+                self.advance();
+                ExpressionKind::Unary {
+                    op: UnaryOp::Not,
+                    value: Box::new(self.expression(7)?),
+                }
+            }
+            Kind::Name(name) => {
+                self.advance();
+                if self.consume(&Kind::LParen) {
+                    let mut arguments = Vec::new();
+                    if !self.at(&Kind::RParen) {
+                        loop {
+                            arguments.push(self.expression(0)?);
+                            if !self.consume(&Kind::Comma) {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(&Kind::RParen, "expected `)` after arguments")?;
+                    ExpressionKind::Call { name, arguments }
+                } else {
+                    ExpressionKind::Name(name)
+                }
+            }
+            Kind::LParen => {
+                self.advance();
+                let expression = self.expression(0)?;
+                self.expect(&Kind::RParen, "expected `)`")?;
+                return Ok(expression);
+            }
+            _ => {
+                return Err(self.error(
+                    "E0104",
+                    "expected an expression",
+                    Some("use a literal, variable, or function call"),
+                ));
+            }
+        };
+        Ok(Expression {
+            kind,
+            span: token.span,
+        })
+    }
+
+    fn binary_operator(&self) -> Option<(BinaryOp, u8)> {
+        Some(match self.current().kind {
+            Kind::Or => (BinaryOp::Or, 1),
+            Kind::And => (BinaryOp::And, 2),
+            Kind::EqualEqual => (BinaryOp::Equal, 3),
+            Kind::BangEqual => (BinaryOp::NotEqual, 3),
+            Kind::Less => (BinaryOp::Less, 4),
+            Kind::LessEqual => (BinaryOp::LessEqual, 4),
+            Kind::Greater => (BinaryOp::Greater, 4),
+            Kind::GreaterEqual => (BinaryOp::GreaterEqual, 4),
+            Kind::Plus => (BinaryOp::Add, 5),
+            Kind::Minus => (BinaryOp::Subtract, 5),
+            Kind::Star => (BinaryOp::Multiply, 6),
+            Kind::Slash => (BinaryOp::Divide, 6),
+            Kind::Percent => (BinaryOp::Remainder, 6),
+            _ => return None,
+        })
+    }
+
+    fn take_name(&mut self, message: &str) -> Result<String, Diagnostic> {
+        if let Kind::Name(name) = self.current().kind.clone() {
+            self.advance();
+            Ok(name)
+        } else {
+            Err(self.error("E0105", message, None))
+        }
+    }
+    fn expect(&mut self, kind: &Kind, message: &str) -> Result<Token, Diagnostic> {
+        if self.at(kind) {
+            Ok(self.advance().clone())
+        } else {
+            Err(self.error("E0106", message, None))
+        }
+    }
+    fn consume(&mut self, kind: &Kind) -> bool {
+        if self.at(kind) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+    fn at(&self, kind: &Kind) -> bool {
+        std::mem::discriminant(&self.current().kind) == std::mem::discriminant(kind)
+    }
+    fn current(&self) -> &Token {
+        self.tokens
+            .get(self.cursor)
+            .unwrap_or_else(|| self.tokens.last().expect("lexer always emits EOF"))
+    }
+    fn advance(&mut self) -> &Token {
+        let index = self.cursor;
+        if !self.at(&Kind::Eof) {
+            self.cursor += 1;
+        }
+        &self.tokens[index]
+    }
+    fn skip_newlines(&mut self) {
+        while self.consume(&Kind::Newline) {}
+    }
+    fn error(&self, code: &'static str, message: &str, help: Option<&str>) -> Diagnostic {
+        Diagnostic {
+            code,
+            message: message.to_owned(),
+            span: self.current().span,
+            help: help.map(str::to_owned),
+        }
+    }
+}

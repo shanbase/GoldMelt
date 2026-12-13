@@ -1,0 +1,289 @@
+use crate::diagnostics::Diagnostic;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    Name(String),
+    Integer(i64),
+    Float(f64),
+    String(String),
+    Fn,
+    Return,
+    Let,
+    If,
+    Else,
+    While,
+    True,
+    False,
+    In,
+    LParen,
+    RParen,
+    Colon,
+    Comma,
+    Arrow,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Equal,
+    EqualEqual,
+    BangEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    And,
+    Or,
+    Not,
+    Indent,
+    Dedent,
+    Newline,
+    Eof,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Token {
+    pub kind: Kind,
+    pub span: Span,
+}
+
+fn error(
+    code: &'static str,
+    message: impl Into<String>,
+    span: Span,
+    help: Option<&str>,
+) -> Diagnostic {
+    Diagnostic {
+        code,
+        message: message.into(),
+        span,
+        help: help.map(str::to_owned),
+    }
+}
+
+pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
+    let mut tokens = Vec::new();
+    let mut indents = vec![0usize];
+    for (line_index, line) in source.lines().enumerate() {
+        let line_no = line_index + 1;
+        let bytes = line.as_bytes();
+        let mut offset = 0;
+        while bytes.get(offset) == Some(&b' ') {
+            offset += 1;
+        }
+        if bytes.get(offset) == Some(&b'\t') {
+            return Err(error(
+                "E0001",
+                "tabs are not allowed for indentation",
+                Span {
+                    line: line_no,
+                    column: offset + 1,
+                },
+                Some("indent blocks with spaces"),
+            ));
+        }
+        if offset == bytes.len() || bytes[offset] == b'#' {
+            continue;
+        }
+        let current = *indents.last().unwrap_or(&0);
+        if offset > current {
+            indents.push(offset);
+            tokens.push(Token {
+                kind: Kind::Indent,
+                span: Span {
+                    line: line_no,
+                    column: 1,
+                },
+            });
+        } else if offset < current {
+            while offset < *indents.last().unwrap_or(&0) {
+                indents.pop();
+                tokens.push(Token {
+                    kind: Kind::Dedent,
+                    span: Span {
+                        line: line_no,
+                        column: offset + 1,
+                    },
+                });
+            }
+            if offset != *indents.last().unwrap_or(&0) {
+                return Err(error(
+                    "E0002",
+                    "inconsistent indentation",
+                    Span {
+                        line: line_no,
+                        column: offset + 1,
+                    },
+                    None,
+                ));
+            }
+        }
+        while offset < bytes.len() {
+            let ch = bytes[offset] as char;
+            if ch == ' ' {
+                offset += 1;
+                continue;
+            }
+            if ch == '#' {
+                break;
+            }
+            let span = Span {
+                line: line_no,
+                column: offset + 1,
+            };
+            let start = offset;
+            let kind = if ch.is_ascii_alphabetic() || ch == '_' {
+                offset += 1;
+                while bytes
+                    .get(offset)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
+                    offset += 1;
+                }
+                match &line[start..offset] {
+                    "fn" => Kind::Fn,
+                    "return" => Kind::Return,
+                    "let" => Kind::Let,
+                    "if" => Kind::If,
+                    "else" => Kind::Else,
+                    "while" => Kind::While,
+                    "true" => Kind::True,
+                    "false" => Kind::False,
+                    "in" => Kind::In,
+                    "and" => Kind::And,
+                    "or" => Kind::Or,
+                    "not" => Kind::Not,
+                    name => Kind::Name(name.to_owned()),
+                }
+            } else if ch.is_ascii_digit() {
+                offset += 1;
+                while bytes.get(offset).is_some_and(u8::is_ascii_digit) {
+                    offset += 1;
+                }
+                if bytes.get(offset) == Some(&b'.')
+                    && bytes.get(offset + 1).is_some_and(u8::is_ascii_digit)
+                {
+                    offset += 1;
+                    while bytes.get(offset).is_some_and(u8::is_ascii_digit) {
+                        offset += 1;
+                    }
+                    let value = line[start..offset].parse().map_err(|_| {
+                        error("E0003", "invalid floating point literal", span, None)
+                    })?;
+                    Kind::Float(value)
+                } else {
+                    let value = line[start..offset].parse().map_err(|_| {
+                        error("E0004", "integer literal is out of range", span, None)
+                    })?;
+                    Kind::Integer(value)
+                }
+            } else if ch == '"' {
+                offset += 1;
+                let mut value = String::new();
+                let mut closed = false;
+                while offset < bytes.len() {
+                    let next = bytes[offset] as char;
+                    offset += 1;
+                    if next == '"' {
+                        closed = true;
+                        break;
+                    }
+                    if next == '\\' {
+                        let Some(escaped) = bytes.get(offset).copied().map(char::from) else {
+                            break;
+                        };
+                        offset += 1;
+                        value.push(match escaped {
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            '\\' => '\\',
+                            '"' => '"',
+                            other => other,
+                        });
+                    } else {
+                        value.push(next);
+                    }
+                }
+                if !closed {
+                    return Err(error("E0005", "unterminated string literal", span, None));
+                }
+                Kind::String(value)
+            } else {
+                offset += 1;
+                match ch {
+                    '(' => Kind::LParen,
+                    ')' => Kind::RParen,
+                    ':' => Kind::Colon,
+                    ',' => Kind::Comma,
+                    '+' => Kind::Plus,
+                    '-' if bytes.get(offset) == Some(&b'>') => {
+                        offset += 1;
+                        Kind::Arrow
+                    }
+                    '-' => Kind::Minus,
+                    '*' => Kind::Star,
+                    '/' => Kind::Slash,
+                    '%' => Kind::Percent,
+                    '=' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::EqualEqual
+                    }
+                    '=' => Kind::Equal,
+                    '!' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::BangEqual
+                    }
+                    '<' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::LessEqual
+                    }
+                    '<' => Kind::Less,
+                    '>' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::GreaterEqual
+                    }
+                    '>' => Kind::Greater,
+                    _ => {
+                        return Err(error(
+                            "E0006",
+                            format!("unexpected character `{ch}`"),
+                            span,
+                            None,
+                        ));
+                    }
+                }
+            };
+            tokens.push(Token { kind, span });
+        }
+        tokens.push(Token {
+            kind: Kind::Newline,
+            span: Span {
+                line: line_no,
+                column: line.len() + 1,
+            },
+        });
+    }
+    let span = Span {
+        line: source.lines().count().max(1),
+        column: 1,
+    };
+    while indents.len() > 1 {
+        indents.pop();
+        tokens.push(Token {
+            kind: Kind::Dedent,
+            span,
+        });
+    }
+    tokens.push(Token {
+        kind: Kind::Eof,
+        span,
+    });
+    Ok(tokens)
+}

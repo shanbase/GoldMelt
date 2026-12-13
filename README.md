@@ -1,0 +1,45 @@
+# Gold and Melt
+
+Gold is an indentation-based, statically typed language. Melt is its Rust compiler. This repository contains the first compiler milestone: it parses and checks a documented Gold subset, lowers the typed program to LLVM IR, then invokes Clang to produce a native executable. The resulting program runs without Melt or an interpreter.
+
+## Requirements
+
+- Rust stable (edition 2024)
+- LLVM with Clang 16 or newer on `PATH`, or the Clang executable set in `MELT_CLANG`
+
+Clang and LLVM are needed at build time. They are not runtime dependencies of generated programs. A native target linker and the platform C runtime are also needed.
+
+## Build and use Melt
+
+```sh
+cargo build --release -p melt
+melt build examples/hello.gld
+melt run examples/arithmetic.gld
+melt check examples/countdown.gld
+melt clean
+```
+
+Melt writes LLVM IR and default executables under `.melt/build/`. Use `melt build FILE --release` to request Clang's `-O2` optimization, `-o PATH` to select an executable path, and `MELT_CLANG` to select a Clang driver.
+
+## Current Gold language subset
+
+Supported syntax includes functions with typed parameters, `i64`, `f64`, `bool`, `str`, and `unit`, typed or inferred local bindings, assignment, arithmetic, comparisons, boolean operators, function calls, `print`, `return`, `if`/`else`, and `while`. Blocks use consistent spaces for indentation. Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. `main` must have no parameters and return `unit`.
+
+Example:
+
+```python
+fn add(a: i64, b: i64) -> i64:
+    return a + b
+
+fn main():
+    result: i64 = add(10, 20)
+    print(result)
+```
+
+Integer literals have type `i64`. Integer division is signed and truncates toward zero. `and` and `or` evaluate both operands. Variables are mutable in this milestone. Unsupported syntax and type errors are rejected.
+
+## Safety and roadmap
+
+This release does not implement ownership, borrowing, lifetimes, collections, structs, modules, generics, concurrency, or a standard library. Gold programs do not have a memory-safety guarantee yet. See [Plan.md](Plan.md), [the language specification](docs/language-spec.md), and [the compiler architecture](docs/compiler-architecture.md) for implemented behavior and planned work.
+
+The GitHub Actions workflow installs Clang on Linux and Windows, builds the compiler, runs Rust formatting, lint, and unit checks, and compiles and executes Gold examples as native binaries.

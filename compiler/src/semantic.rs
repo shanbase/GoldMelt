@@ -1,0 +1,317 @@
+use std::collections::HashMap;
+
+use crate::{ast::*, diagnostics::Diagnostic};
+
+pub fn check(program: &Program) -> Result<(), Diagnostic> {
+    let mut functions = HashMap::new();
+    for function in &program.functions {
+        if functions.insert(function.name.as_str(), function).is_some() {
+            return Err(error(
+                "E0200",
+                format!("function `{}` is defined more than once", function.name),
+                function.span,
+                None,
+            ));
+        }
+    }
+    let Some(main) = functions.get("main") else {
+        return Err(error(
+            "E0201",
+            "missing `main` function",
+            program.functions[0].span,
+            Some("declare `fn main():` as the program entry point"),
+        ));
+    };
+    if !main.parameters.is_empty() || main.return_type != Type::Unit {
+        return Err(error(
+            "E0202",
+            "`main` must take no arguments and return unit",
+            main.span,
+            None,
+        ));
+    }
+    for function in &program.functions {
+        let mut names = HashMap::new();
+        for parameter in &function.parameters {
+            if names.insert(parameter.name.clone(), parameter.ty).is_some() {
+                return Err(error(
+                    "E0203",
+                    format!("duplicate parameter `{}`", parameter.name),
+                    parameter.span,
+                    None,
+                ));
+            }
+        }
+        let terminates = check_block(&function.body, function, &functions, &mut names)?;
+        if function.return_type != Type::Unit && !terminates {
+            return Err(error(
+                "E0204",
+                format!(
+                    "function `{}` may finish without returning `{}`",
+                    function.name,
+                    function.return_type.source_name()
+                ),
+                function.span,
+                Some("add a return statement to every control path"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_block(
+    block: &[Statement],
+    function: &Function,
+    functions: &HashMap<&str, &Function>,
+    names: &mut HashMap<String, Type>,
+) -> Result<bool, Diagnostic> {
+    let mut terminates = false;
+    for statement in block {
+        if terminates {
+            return Err(error(
+                "E0205",
+                "unreachable statement",
+                statement.span,
+                None,
+            ));
+        }
+        match &statement.kind {
+            StatementKind::Let {
+                name,
+                annotation,
+                value,
+            } => {
+                if names.contains_key(name) {
+                    return Err(error(
+                        "E0206",
+                        format!("`{name}` is already defined in this scope"),
+                        statement.span,
+                        None,
+                    ));
+                }
+                let found = expression_type(value, names, functions)?;
+                let ty = annotation.unwrap_or(found);
+                expect_type(ty, found, value.span)?;
+                if ty == Type::Unit {
+                    return Err(error(
+                        "E0216",
+                        "a unit value cannot be stored in a variable",
+                        statement.span,
+                        None,
+                    ));
+                }
+                names.insert(name.clone(), ty);
+            }
+            StatementKind::Assign { name, value } => {
+                let expected = names.get(name).copied().ok_or_else(|| {
+                    error(
+                        "E0215",
+                        format!("unknown variable `{name}`"),
+                        statement.span,
+                        Some("declare it with `let` or a type annotation first"),
+                    )
+                })?;
+                expect_type(
+                    expected,
+                    expression_type(value, names, functions)?,
+                    value.span,
+                )?;
+            }
+            StatementKind::Return(value) => {
+                match (function.return_type, value) {
+                    (Type::Unit, None) => {}
+                    (Type::Unit, Some(expr)) => {
+                        return Err(error(
+                            "E0207",
+                            "unit function cannot return a value",
+                            expr.span,
+                            None,
+                        ));
+                    }
+                    (expected, Some(expr)) => expect_type(
+                        expected,
+                        expression_type(expr, names, functions)?,
+                        expr.span,
+                    )?,
+                    (_, None) => {
+                        return Err(error(
+                            "E0208",
+                            "return value is required",
+                            statement.span,
+                            None,
+                        ));
+                    }
+                }
+                terminates = true;
+            }
+            StatementKind::Print(expr) => {
+                expression_type(expr, names, functions)?;
+            }
+            StatementKind::Expr(expr) => {
+                expression_type(expr, names, functions)?;
+            }
+            StatementKind::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                expect_type(
+                    Type::Bool,
+                    expression_type(condition, names, functions)?,
+                    condition.span,
+                )?;
+                let then_terminates =
+                    check_block(then_body, function, functions, &mut names.clone())?;
+                let else_terminates = !else_body.is_empty()
+                    && check_block(else_body, function, functions, &mut names.clone())?;
+                terminates = then_terminates && else_terminates;
+            }
+            StatementKind::While { condition, body } => {
+                expect_type(
+                    Type::Bool,
+                    expression_type(condition, names, functions)?,
+                    condition.span,
+                )?;
+                check_block(body, function, functions, &mut names.clone())?;
+            }
+        }
+    }
+    Ok(terminates)
+}
+
+fn expression_type(
+    expression: &Expression,
+    names: &HashMap<String, Type>,
+    functions: &HashMap<&str, &Function>,
+) -> Result<Type, Diagnostic> {
+    match &expression.kind {
+        ExpressionKind::Integer(_) => Ok(Type::I64),
+        ExpressionKind::Float(_) => Ok(Type::F64),
+        ExpressionKind::Bool(_) => Ok(Type::Bool),
+        ExpressionKind::String(_) => Ok(Type::Str),
+        ExpressionKind::Name(name) => names.get(name).copied().ok_or_else(|| {
+            error(
+                "E0209",
+                format!("unknown variable `{name}`"),
+                expression.span,
+                None,
+            )
+        }),
+        ExpressionKind::Unary { op, value } => {
+            let ty = expression_type(value, names, functions)?;
+            match op {
+                UnaryOp::Negate if matches!(ty, Type::I64 | Type::F64) => Ok(ty),
+                UnaryOp::Not if ty == Type::Bool => Ok(Type::Bool),
+                _ => Err(error(
+                    "E0210",
+                    format!("operator is not defined for `{}`", ty.source_name()),
+                    expression.span,
+                    None,
+                )),
+            }
+        }
+        ExpressionKind::Binary { left, op, right } => {
+            let a = expression_type(left, names, functions)?;
+            let b = expression_type(right, names, functions)?;
+            let same = a == b;
+            match op {
+                BinaryOp::Add
+                | BinaryOp::Subtract
+                | BinaryOp::Multiply
+                | BinaryOp::Divide
+                | BinaryOp::Remainder
+                    if same && matches!(a, Type::I64 | Type::F64) =>
+                {
+                    Ok(a)
+                }
+                BinaryOp::Equal | BinaryOp::NotEqual
+                    if same && matches!(a, Type::I64 | Type::F64 | Type::Bool) =>
+                {
+                    Ok(Type::Bool)
+                }
+                BinaryOp::Less
+                | BinaryOp::LessEqual
+                | BinaryOp::Greater
+                | BinaryOp::GreaterEqual
+                    if same && matches!(a, Type::I64 | Type::F64) =>
+                {
+                    Ok(Type::Bool)
+                }
+                BinaryOp::And | BinaryOp::Or if a == Type::Bool && b == Type::Bool => {
+                    Ok(Type::Bool)
+                }
+                _ => Err(error(
+                    "E0211",
+                    format!(
+                        "incompatible operands `{}` and `{}`",
+                        a.source_name(),
+                        b.source_name()
+                    ),
+                    expression.span,
+                    None,
+                )),
+            }
+        }
+        ExpressionKind::Call { name, arguments } => {
+            let function = functions.get(name.as_str()).ok_or_else(|| {
+                error(
+                    "E0212",
+                    format!("unknown function `{name}`"),
+                    expression.span,
+                    None,
+                )
+            })?;
+            if function.parameters.len() != arguments.len() {
+                return Err(error(
+                    "E0213",
+                    format!(
+                        "function `{name}` expects {} arguments, found {}",
+                        function.parameters.len(),
+                        arguments.len()
+                    ),
+                    expression.span,
+                    None,
+                ));
+            }
+            for (argument, parameter) in arguments.iter().zip(&function.parameters) {
+                expect_type(
+                    parameter.ty,
+                    expression_type(argument, names, functions)?,
+                    argument.span,
+                )?;
+            }
+            Ok(function.return_type)
+        }
+    }
+}
+
+fn expect_type(expected: Type, found: Type, span: crate::lexer::Span) -> Result<(), Diagnostic> {
+    if expected == found {
+        Ok(())
+    } else {
+        Err(error(
+            "E0214",
+            format!(
+                "type mismatch: expected `{}`, found `{}`",
+                expected.source_name(),
+                found.source_name()
+            ),
+            span,
+            Some("use a value with the declared type"),
+        ))
+    }
+}
+
+fn error(
+    code: &'static str,
+    message: impl Into<String>,
+    span: crate::lexer::Span,
+    help: Option<&str>,
+) -> Diagnostic {
+    Diagnostic {
+        code,
+        message: message.into(),
+        span,
+        help: help.map(str::to_owned),
+    }
+}
