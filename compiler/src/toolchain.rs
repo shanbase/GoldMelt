@@ -51,18 +51,24 @@ fn find_on_path(program: &Path) -> Option<PathBuf> {
         vec![String::new()]
     };
 
-    env::var_os("PATH")
-        .into_iter()
-        .flat_map(|paths| env::split_paths(&paths))
-        .flat_map(|directory| {
-            let exact = directory.join(program);
-            std::iter::once(exact.clone()).chain(extensions.iter().map(move |extension| {
-                let mut name = program.as_os_str().to_os_string();
-                name.push(extension);
-                directory.join(name)
-            }))
-        })
-        .find(|candidate| candidate.is_file())
+    let directories = env::var_os("PATH")
+        .map(|paths| env::split_paths(&paths).collect::<Vec<_>>())
+        .unwrap_or_default();
+    for directory in directories {
+        let exact = directory.join(program);
+        if exact.is_file() {
+            return Some(exact);
+        }
+        for extension in &extensions {
+            let mut name = program.as_os_str().to_os_string();
+            name.push(extension);
+            let candidate = directory.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 fn known_location() -> Option<PathBuf> {
