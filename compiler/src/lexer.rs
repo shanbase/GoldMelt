@@ -73,10 +73,6 @@ fn error(
     }
 }
 
-pub fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
-    lex_with_source_id(source, 0)
-}
-
 pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, Diagnostic> {
     let mut tokens = Vec::new();
     let mut indents = vec![0usize];
