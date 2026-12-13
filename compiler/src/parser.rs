@@ -213,6 +213,10 @@ impl Parser {
                 end,
                 body: self.block()?,
             }
+        } else if self.consume(&Kind::Break) {
+            StatementKind::Break
+        } else if self.consume(&Kind::Continue) {
+            StatementKind::Continue
         } else {
             let expression = self.expression(0)?;
             if self.consume(&Kind::Equal) {

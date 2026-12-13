@@ -29,6 +29,7 @@ Bindings cannot shadow a name already visible in the current function scope. Var
 - `print(expression)` writes a number, boolean, or string followed by a newline.
 - `if expression:` requires a `bool`; an optional `else:` supplies the other branch.
 - `while expression:` repeats while its `bool` condition is true.
+- `break` exits the innermost `while` or `for` loop; `continue` skips to the next iteration. Both are only valid inside a loop body.
 - `for item in start..end:` iterates over integer values from `start` inclusive to `end` exclusive, increasing by one. Both bounds are evaluated once before the loop.
 - Array literals such as `[2, 4, 6]` infer their element type. Access elements with `values[index]`, update them with `values[index] = value`, and get the number of elements with `len(values)`. Arrays are zero-based and bounds-checked; an invalid index traps the native program.
 - A function call may be used as a statement.
@@ -57,10 +58,14 @@ Literals include integers, floating-point values, booleans, and double-quoted st
 
 Precedence from low to high is `or`, `and`, equality, comparison, addition/subtraction, multiplication/division/remainder, then unary. Binary operators associate left to right. `and` and `or` eagerly evaluate both operands. Integer division truncates toward zero. String comparison is case-sensitive and compares UTF-8 text.
 
-Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. Concatenation allocates memory managed for the lifetime of the process; Melt does not yet provide ownership, garbage collection, or a memory-safety guarantee.
+Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. Concatenation allocates a new owned string.
+
+## Ownership quick reference
+
+`str` and arrays own heap memory; scalars copy freely. Storing a managed value into a `let`, assignment, `return`, `[i] =`, or array literal *moves* it — the source becomes unusable (error `E0230`) until rebound. Call arguments *borrow*: the caller keeps ownership and the callee cannot move a managed parameter (errors `E0232`/`E0233`). Use `clone(x)` to deep-copy a string or array. See [memory-model.md](memory-model.md) for the full rules.
 
 ## Diagnostics and unsupported syntax
 
 Lexer, parser, import, and type-checking errors show an error code, file path, line, source text, caret, and help where available. Clang errors include the invoked compiler command and its output.
 
-Empty array literals, nested arrays, array resizing, structs, enums, methods, ranges as values, `break`/`continue`, generics, pattern matching, ownership, borrowing, concurrency, arbitrary native library bindings, and graphical window declarations are not accepted syntax in this version.
+Empty array literals, nested arrays, array resizing, structs, enums, methods, ranges as values, references (`&T`/`&mut T`), generics, pattern matching, concurrency, arbitrary native library bindings, and graphical window declarations are not accepted syntax in this version. Function names beginning with `__gold` are reserved for the Melt runtime.

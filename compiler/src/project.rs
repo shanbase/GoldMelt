@@ -306,6 +306,7 @@ fn rewrite_block(
             StatementKind::Expr(expression) => {
                 rewrite_expression(expression, prefix, root, local_names, imports, sources)?;
             }
+            StatementKind::Break | StatementKind::Continue => {}
         }
     }
     Ok(())

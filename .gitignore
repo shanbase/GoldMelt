@@ -1,5 +1,6 @@
 /target/
-/.melt/
+.melt/
 *.ll
 *.exe
 *.pdb
+*.vsix

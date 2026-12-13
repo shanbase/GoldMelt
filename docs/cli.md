@@ -8,7 +8,7 @@ Create `Gold.toml` and `src/main.gold` in the given directory, or in the current
 
 ## `melt add NAME --path DIRECTORY`
 
-Add a local path dependency to the nearest `Gold.toml`. The directory must contain a valid `Gold.toml` and `src/lib.gold` (legacy `src/lib.gld` is accepted). The path is stored relative to the consuming manifest. Built-in package names (`gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, `gwindow`) are reserved and available without adding them.
+Add a local path dependency to the nearest `Gold.toml`. The directory must contain a valid `Gold.toml` and `src/lib.gold` (legacy `src/lib.gld` is accepted). The path is stored relative to the consuming manifest. Built-in package names (`gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, `gtime`, `gwindow`) are reserved and available without adding them.
 
 ## `melt check [SOURCE]`
 

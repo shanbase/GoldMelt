@@ -81,6 +81,8 @@ pub enum StatementKind {
         end: Expression,
         body: Vec<Statement>,
     },
+    Break,
+    Continue,
     Expr(Expression),
 }
 

@@ -1,0 +1,30 @@
+fn main():
+    # `continue` skips to the next iteration; `break` exits the loop.
+    j: i64 = 0
+    while j < 10:
+        j = j + 1
+        if j == 3:
+            continue
+        if j == 5:
+            break
+        print(j)
+
+    for k in 0..6:
+        if k == 2:
+            continue
+        if k == 4:
+            break
+        print(k)
+
+    # Loops can be nested; each level gets its own break target.
+    outer: i64 = 0
+    while outer < 3:
+        inner: i64 = 0
+        while inner < 5:
+            inner = inner + 1
+            if inner == 2:
+                continue
+            if inner == 4:
+                break
+            print(inner)
+        outer = outer + 1

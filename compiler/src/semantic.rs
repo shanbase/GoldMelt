@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{ast::*, diagnostics::Diagnostic};
 
@@ -31,6 +31,25 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
         ));
     }
     for function in &program.functions {
+        if function.name.starts_with("__gold") {
+            return Err(error(
+                "E0229",
+                format!("function name `{}` is reserved", function.name),
+                function.span,
+                Some("names starting with `__gold` are reserved for the Melt runtime"),
+            ));
+        }
+        if matches!(
+            function.name.as_str(),
+            "len" | "assert" | "to_f64" | "to_i64" | "clone"
+        ) {
+            return Err(error(
+                "E0234",
+                format!("function name `{}` conflicts with a builtin", function.name),
+                function.span,
+                Some("choose a different name; builtins cannot be redefined"),
+            ));
+        }
         let mut names = HashMap::new();
         for parameter in &function.parameters {
             if names.insert(parameter.name.clone(), parameter.ty).is_some() {
@@ -42,7 +61,24 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
                 ));
             }
         }
-        let terminates = check_block(&function.body, function, &functions, &mut names)?;
+        // Managed parameters are non-owning borrows: the caller keeps
+        // ownership, so the callee must clone before moving them.
+        let borrowed: HashSet<String> = function
+            .parameters
+            .iter()
+            .filter(|parameter| managed(parameter.ty))
+            .map(|parameter| parameter.name.clone())
+            .collect();
+        let mut moved = HashSet::new();
+        let terminates = check_block(
+            &function.body,
+            function,
+            &functions,
+            &mut names,
+            false,
+            &mut moved,
+            &borrowed,
+        )?;
         if function.return_type != Type::Unit && !terminates {
             return Err(error(
                 "E0204",
@@ -64,6 +100,9 @@ fn check_block(
     function: &Function,
     functions: &HashMap<&str, &Function>,
     names: &mut HashMap<String, Type>,
+    in_loop: bool,
+    moved: &mut HashSet<String>,
+    borrowed: &HashSet<String>,
 ) -> Result<bool, Diagnostic> {
     let mut terminates = false;
     for statement in block {
@@ -89,7 +128,7 @@ fn check_block(
                         None,
                     ));
                 }
-                let found = expression_type(value, names, functions)?;
+                let found = expression_type(value, names, functions, moved, borrowed, true)?;
                 let ty = annotation.unwrap_or(found);
                 expect_type(ty, found, value.span)?;
                 if ty == Type::Unit {
@@ -101,6 +140,7 @@ fn check_block(
                     ));
                 }
                 names.insert(name.clone(), ty);
+                moved.remove(name);
             }
             StatementKind::Assign { name, value } => {
                 let expected = names.get(name).copied().ok_or_else(|| {
@@ -111,18 +151,27 @@ fn check_block(
                         Some("declare it with `let` or a type annotation first"),
                     )
                 })?;
+                if borrowed.contains(name) && managed(expected) {
+                    return Err(error(
+                        "E0233",
+                        format!("cannot assign to borrowed parameter `{name}`"),
+                        statement.span,
+                        Some("declare a local variable and assign to that instead"),
+                    ));
+                }
                 expect_type(
                     expected,
-                    expression_type(value, names, functions)?,
+                    expression_type(value, names, functions, moved, borrowed, true)?,
                     value.span,
                 )?;
+                moved.remove(name);
             }
             StatementKind::IndexAssign {
                 array,
                 index,
                 value,
             } => {
-                let array_type = expression_type(array, names, functions)?;
+                let array_type = expression_type(array, names, functions, moved, borrowed, false)?;
                 let element_type = array_type.array_element().ok_or_else(|| {
                     error(
                         "E0218",
@@ -133,12 +182,12 @@ fn check_block(
                 })?;
                 expect_type(
                     Type::I64,
-                    expression_type(index, names, functions)?,
+                    expression_type(index, names, functions, moved, borrowed, false)?,
                     index.span,
                 )?;
                 expect_type(
                     element_type,
-                    expression_type(value, names, functions)?,
+                    expression_type(value, names, functions, moved, borrowed, true)?,
                     value.span,
                 )?;
             }
@@ -155,7 +204,7 @@ fn check_block(
                     }
                     (expected, Some(expr)) => expect_type(
                         expected,
-                        expression_type(expr, names, functions)?,
+                        expression_type(expr, names, functions, moved, borrowed, true)?,
                         expr.span,
                     )?,
                     (_, None) => {
@@ -170,10 +219,10 @@ fn check_block(
                 terminates = true;
             }
             StatementKind::Print(expr) => {
-                expression_type(expr, names, functions)?;
+                expression_type(expr, names, functions, moved, borrowed, false)?;
             }
             StatementKind::Expr(expr) => {
-                expression_type(expr, names, functions)?;
+                expression_type(expr, names, functions, moved, borrowed, false)?;
             }
             StatementKind::If {
                 condition,
@@ -182,22 +231,44 @@ fn check_block(
             } => {
                 expect_type(
                     Type::Bool,
-                    expression_type(condition, names, functions)?,
+                    expression_type(condition, names, functions, moved, borrowed, false)?,
                     condition.span,
                 )?;
-                let then_terminates =
-                    check_block(then_body, function, functions, &mut names.clone())?;
+                let mut then_names = names.clone();
+                let mut then_moved = moved.clone();
+                let then_terminates = check_block(
+                    then_body,
+                    function,
+                    functions,
+                    &mut then_names,
+                    in_loop,
+                    &mut then_moved,
+                    borrowed,
+                )?;
+                let mut else_names = names.clone();
+                let mut else_moved = moved.clone();
                 let else_terminates = !else_body.is_empty()
-                    && check_block(else_body, function, functions, &mut names.clone())?;
+                    && check_block(
+                        else_body,
+                        function,
+                        functions,
+                        &mut else_names,
+                        in_loop,
+                        &mut else_moved,
+                        borrowed,
+                    )?;
+                // A variable moved on either path may be moved afterwards.
+                moved.extend(then_moved);
+                moved.extend(else_moved);
                 terminates = then_terminates && else_terminates;
             }
             StatementKind::While { condition, body } => {
                 expect_type(
                     Type::Bool,
-                    expression_type(condition, names, functions)?,
+                    expression_type(condition, names, functions, moved, borrowed, false)?,
                     condition.span,
                 )?;
-                check_block(body, function, functions, &mut names.clone())?;
+                check_loop_body(body, function, functions, names, moved, borrowed)?;
             }
             StatementKind::ForRange {
                 variable,
@@ -207,10 +278,14 @@ fn check_block(
             } => {
                 expect_type(
                     Type::I64,
-                    expression_type(start, names, functions)?,
+                    expression_type(start, names, functions, moved, borrowed, false)?,
                     start.span,
                 )?;
-                expect_type(Type::I64, expression_type(end, names, functions)?, end.span)?;
+                expect_type(
+                    Type::I64,
+                    expression_type(end, names, functions, moved, borrowed, false)?,
+                    end.span,
+                )?;
                 if names.contains_key(variable) {
                     return Err(error(
                         "E0217",
@@ -221,17 +296,80 @@ fn check_block(
                 }
                 let mut loop_names = names.clone();
                 loop_names.insert(variable.clone(), Type::I64);
-                check_block(body, function, functions, &mut loop_names)?;
+                check_loop_body(body, function, functions, &loop_names, moved, borrowed)?;
+            }
+            StatementKind::Break | StatementKind::Continue => {
+                if !in_loop {
+                    let keyword = if matches!(statement.kind, StatementKind::Break) {
+                        "break"
+                    } else {
+                        "continue"
+                    };
+                    return Err(error(
+                        "E0228",
+                        format!("`{keyword}` is only valid inside a loop"),
+                        statement.span,
+                        Some("place it inside a `while` or `for` loop body"),
+                    ));
+                }
+                terminates = true;
             }
         }
     }
     Ok(terminates)
 }
 
+/// Check a loop body, accounting for moves carried across iterations: a
+/// variable moved during the body is treated as moved at the start of the
+/// next iteration, so the body is re-checked with those moves pre-seeded.
+fn check_loop_body(
+    body: &[Statement],
+    function: &Function,
+    functions: &HashMap<&str, &Function>,
+    names: &HashMap<String, Type>,
+    moved: &mut HashSet<String>,
+    borrowed: &HashSet<String>,
+) -> Result<(), Diagnostic> {
+    let mut body_names = names.clone();
+    let mut body_moved = moved.clone();
+    check_block(
+        body,
+        function,
+        functions,
+        &mut body_names,
+        true,
+        &mut body_moved,
+        borrowed,
+    )?;
+    let carried: Vec<String> = body_moved.difference(moved).cloned().collect();
+    if carried.is_empty() {
+        return Ok(());
+    }
+    let mut reseeded = moved.clone();
+    reseeded.extend(carried);
+    let mut reseeded_names = names.clone();
+    check_block(
+        body,
+        function,
+        functions,
+        &mut reseeded_names,
+        true,
+        &mut reseeded,
+        borrowed,
+    )?;
+    Ok(())
+}
+
+/// `consume` marks value positions that take ownership of a managed value
+/// (let/assign/return/call arguments/array elements). Borrow positions leave
+/// the source variable live.
 fn expression_type(
     expression: &Expression,
     names: &HashMap<String, Type>,
     functions: &HashMap<&str, &Function>,
+    moved: &mut HashSet<String>,
+    borrowed: &HashSet<String>,
+    consume: bool,
 ) -> Result<Type, Diagnostic> {
     match &expression.kind {
         ExpressionKind::Integer(_) => Ok(Type::I64),
@@ -247,7 +385,7 @@ fn expression_type(
                     Some("add at least one element; empty array literals are not supported yet"),
                 ));
             };
-            let element_type = expression_type(first, names, functions)?;
+            let element_type = expression_type(first, names, functions, moved, borrowed, true)?;
             let array_type = Type::array_of(element_type).ok_or_else(|| {
                 error(
                     "E0220",
@@ -262,22 +400,48 @@ fn expression_type(
             for element in &elements[1..] {
                 expect_type(
                     element_type,
-                    expression_type(element, names, functions)?,
+                    expression_type(element, names, functions, moved, borrowed, true)?,
                     element.span,
                 )?;
             }
             Ok(array_type)
         }
-        ExpressionKind::Name(name) => names.get(name).copied().ok_or_else(|| {
-            error(
-                "E0209",
-                format!("unknown variable `{name}`"),
-                expression.span,
-                None,
-            )
-        }),
+        ExpressionKind::Name(name) => {
+            let ty = names.get(name).copied().ok_or_else(|| {
+                error(
+                    "E0209",
+                    format!("unknown variable `{name}`"),
+                    expression.span,
+                    None,
+                )
+            })?;
+            if moved.contains(name) {
+                return Err(error(
+                    "E0230",
+                    format!("use of moved value `{name}`"),
+                    expression.span,
+                    Some(
+                        "the value was moved earlier; use `clone(name)` to copy it or reassign it first",
+                    ),
+                ));
+            }
+            if consume && borrowed.contains(name) {
+                return Err(error(
+                    "E0232",
+                    format!("cannot move borrowed parameter `{name}`"),
+                    expression.span,
+                    Some(
+                        "parameters borrow the caller's value; use `clone(name)` to take ownership",
+                    ),
+                ));
+            }
+            if consume && managed(ty) {
+                moved.insert(name.clone());
+            }
+            Ok(ty)
+        }
         ExpressionKind::Unary { op, value } => {
-            let ty = expression_type(value, names, functions)?;
+            let ty = expression_type(value, names, functions, moved, borrowed, false)?;
             match op {
                 UnaryOp::Negate if matches!(ty, Type::I64 | Type::F64) => Ok(ty),
                 UnaryOp::Not if ty == Type::Bool => Ok(Type::Bool),
@@ -290,8 +454,8 @@ fn expression_type(
             }
         }
         ExpressionKind::Binary { left, op, right } => {
-            let a = expression_type(left, names, functions)?;
-            let b = expression_type(right, names, functions)?;
+            let a = expression_type(left, names, functions, moved, borrowed, false)?;
+            let b = expression_type(right, names, functions, moved, borrowed, false)?;
             let same = a == b;
             match op {
                 BinaryOp::Add
@@ -333,13 +497,13 @@ fn expression_type(
             }
         }
         ExpressionKind::Index { array, index } => {
-            let array_type = expression_type(array, names, functions)?;
+            let array_type = expression_type(array, names, functions, moved, borrowed, false)?;
             let element_type = array_type
                 .array_element()
                 .ok_or_else(|| error("E0221", "indexing requires an array", array.span, None))?;
             expect_type(
                 Type::I64,
-                expression_type(index, names, functions)?,
+                expression_type(index, names, functions, moved, borrowed, false)?,
                 index.span,
             )?;
             Ok(element_type)
@@ -368,13 +532,13 @@ fn expression_type(
                 for argument in &arguments[..2] {
                     expect_type(
                         Type::Str,
-                        expression_type(argument, names, functions)?,
+                        expression_type(argument, names, functions, moved, borrowed, false)?,
                         argument.span,
                     )?;
                 }
                 expect_type(
                     Type::I64,
-                    expression_type(&arguments[2], names, functions)?,
+                    expression_type(&arguments[2], names, functions, moved, borrowed, false)?,
                     arguments[2].span,
                 )?;
                 return Ok(Type::Unit);
@@ -391,7 +555,7 @@ fn expression_type(
                 for argument in arguments {
                     expect_type(
                         Type::Str,
-                        expression_type(argument, names, functions)?,
+                        expression_type(argument, names, functions, moved, borrowed, false)?,
                         argument.span,
                     )?;
                 }
@@ -408,7 +572,7 @@ fn expression_type(
                 }
                 expect_type(
                     Type::Bool,
-                    expression_type(&arguments[0], names, functions)?,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
                     arguments[0].span,
                 )?;
                 return Ok(Type::Unit);
@@ -422,7 +586,8 @@ fn expression_type(
                         None,
                     ));
                 }
-                let argument_type = expression_type(&arguments[0], names, functions)?;
+                let argument_type =
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
                 let expected = if name == "to_f64" {
                     Type::I64
                 } else {
@@ -444,7 +609,7 @@ fn expression_type(
                         None,
                     ));
                 }
-                let ty = expression_type(&arguments[0], names, functions)?;
+                let ty = expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
                 if ty.array_element().is_some() {
                     return Ok(Type::I64);
                 }
@@ -454,6 +619,29 @@ fn expression_type(
                     arguments[0].span,
                     None,
                 ));
+            }
+            if name == "clone" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`clone` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let ty = expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
+                if !managed(ty) {
+                    return Err(error(
+                        "E0231",
+                        format!(
+                            "`clone` expects a string or array, found `{}`",
+                            ty.source_name()
+                        ),
+                        arguments[0].span,
+                        None,
+                    ));
+                }
+                return Ok(ty);
             }
             let function = functions.get(name.as_str()).ok_or_else(|| {
                 error(
@@ -478,13 +666,18 @@ fn expression_type(
             for (argument, parameter) in arguments.iter().zip(&function.parameters) {
                 expect_type(
                     parameter.ty,
-                    expression_type(argument, names, functions)?,
+                    expression_type(argument, names, functions, moved, borrowed, false)?,
                     argument.span,
                 )?;
             }
             Ok(function.return_type)
         }
     }
+}
+
+/// Types whose values own heap memory and therefore move instead of copy.
+fn managed(ty: Type) -> bool {
+    matches!(ty, Type::Str) || ty.array_element().is_some()
 }
 
 fn expect_type(expected: Type, found: Type, span: crate::lexer::Span) -> Result<(), Diagnostic> {

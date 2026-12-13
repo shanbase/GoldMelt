@@ -265,6 +265,59 @@ fn array_indexing_traps_out_of_bounds_access() {
 }
 
 #[test]
+fn compiles_and_runs_the_ownership_example() {
+    compile_and_run(
+        "examples/ownership.gold",
+        "gold\ngold\ngold\nabgold\n3\n3\n3\n4\n3\nhi!\none\nTWO\none\none\niterx\niterx\niterx\n",
+    );
+}
+
+#[test]
+fn compiles_and_runs_break_and_continue_in_nested_loops() {
+    compile_and_run(
+        "examples/break_continue.gold",
+        "1\n2\n4\n0\n1\n3\n1\n3\n1\n3\n1\n3\n",
+    );
+}
+
+#[test]
+fn rejects_use_of_a_moved_value() {
+    let dir = temporary_dir();
+    let source = dir.join("moved.gold");
+    fs::write(
+        &source,
+        "fn main():\n    s: str = \"x\"\n    t: str = s\n    print(s)\n",
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args(["check", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostic.contains("use of moved value"), "{diagnostic}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rejects_break_outside_a_loop() {
+    let dir = temporary_dir();
+    let source = dir.join("broken.gold");
+    fs::write(&source, "fn main():\n    break\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args(["check", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        diagnostic.contains("only valid inside a loop"),
+        "{diagnostic}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn reports_type_errors_with_source_context() {
     let dir = temporary_dir();
     let source = dir.join("invalid.gld");

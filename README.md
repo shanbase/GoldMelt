@@ -52,7 +52,7 @@ fn main():
     print(gstats.mean2(10.0, 14.0))
 ```
 
-The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, and `gwindow` as first-party packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). On Windows, `gwindow` opens native message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry and arbitrary native C/ABI bindings are not part of this release.
+The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, `garray`, `gtime`, and `gwindow` as first-party packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). On Windows, `gwindow` opens native message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry and arbitrary native C/ABI bindings are not part of this release.
 
 ## Language
 
@@ -73,7 +73,7 @@ fn main():
     print(values[1])
 ```
 
-The language and command references describe the supported behavior in detail. Structs, generics, ownership and borrowing, asynchronous code, arbitrary C libraries, and a full graphical widget/event toolkit are not implemented yet. `gterm` provides terminal output helpers.
+The language and command references describe the supported behavior in detail. Structs, generics, references, asynchronous code, arbitrary C libraries, and a full graphical widget/event toolkit are not implemented yet. Managed strings and arrays follow compile-time ownership with `clone` for explicit copies; see the [memory model](docs/memory-model.md). `break`/`continue` are supported in loops. `gterm` provides terminal output helpers.
 
 ## Build in GitHub Actions
 

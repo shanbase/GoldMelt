@@ -16,6 +16,8 @@ mod project;
 mod semantic;
 mod toolchain;
 
+const MEMORY_RUNTIME: &str = include_str!("runtime/memory.c");
+
 #[derive(Parser)]
 #[command(
     name = "melt",
@@ -188,6 +190,8 @@ fn compile(
     let stem = source_path.file_stem().unwrap_or_default();
     let ir_path = build_dir.join(stem).with_extension("ll");
     fs::write(&ir_path, ir)?;
+    let runtime_path = build_dir.join("gold_memory.c");
+    fs::write(&runtime_path, MEMORY_RUNTIME)?;
     let executable = output.map(Path::to_path_buf).unwrap_or_else(|| {
         let name = if cfg!(windows) {
             format!("{}.exe", stem.to_string_lossy())
@@ -219,7 +223,11 @@ fn compile(
         .unwrap_or_else(|| clang.display().to_string());
     println!("      {clang_version}");
     let mut command = Command::new(&clang);
-    command.arg(&ir_path).arg("-o").arg(&executable);
+    command
+        .arg(&ir_path)
+        .arg(&runtime_path)
+        .arg("-o")
+        .arg(&executable);
     #[cfg(windows)]
     command.arg("-luser32");
     if release {
@@ -237,9 +245,10 @@ fn compile(
         let stderr = String::from_utf8_lossy(&result.stderr);
         let stdout = String::from_utf8_lossy(&result.stdout);
         return Err(diagnostics::MeltError::Backend(format!(
-            "command: {} {} -o {}\nexit status: {}\n{}{}",
+            "command: {} {} {} -o {}\nexit status: {}\n{}{}",
             clang.display(),
             ir_path.display(),
+            runtime_path.display(),
             executable.display(),
             result.status,
             stdout,
