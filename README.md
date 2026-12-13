@@ -9,6 +9,12 @@ Gold is an indentation-based, statically typed language. Melt is its Rust compil
 
 Clang and LLVM are needed at build time. They are not runtime dependencies of generated programs. A native target linker and the platform C runtime are also needed.
 
+## Compile a Gold file with GitHub Actions
+
+To compile without installing Rust or Clang locally, commit your `.gld` source file to this repository. Open **Actions → Compile Gold program → Run workflow**, choose the branch containing the file, and enter its repository-relative path (for example, `examples/hello.gld`). The workflow builds native Windows and Linux executables. When it finishes, download the matching `gold-program-windows-latest` or `gold-program-ubuntu-latest` artifact from the run summary and run the executable on that platform.
+
+The workflow accepts committed `.gld` files inside the repository. It does not upload Melt itself; it uploads the compiled Gold program.
+
 ## Build and use Melt
 
 ```sh
