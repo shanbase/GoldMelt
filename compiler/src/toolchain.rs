@@ -140,22 +140,18 @@ fn command_exists(name: &str) -> bool {
     find_on_path(Path::new(name)).is_some()
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
 fn run_privileged_installer(program: &str, arguments: &[&str]) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        let is_root = Command::new("id")
-            .arg("-u")
-            .output()
-            .is_ok_and(|output| output.status.success() && output.stdout.starts_with(b"0"));
-        if is_root {
-            return run_installer(program, arguments);
-        }
-        let mut sudo_arguments = vec![program];
-        sudo_arguments.extend_from_slice(arguments);
-        return run_installer("sudo", &sudo_arguments);
+    let is_root = Command::new("id")
+        .arg("-u")
+        .output()
+        .is_ok_and(|output| output.status.success() && output.stdout.starts_with(b"0"));
+    if is_root {
+        return run_installer(program, arguments);
     }
-    #[allow(unreachable_code)]
-    Err("automatic package installation is not supported on this platform".to_owned())
+    let mut sudo_arguments = vec![program];
+    sudo_arguments.extend_from_slice(arguments);
+    run_installer("sudo", &sudo_arguments)
 }
 
 fn run_installer(program: &str, arguments: &[&str]) -> Result<(), String> {
