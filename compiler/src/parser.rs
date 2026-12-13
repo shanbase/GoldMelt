@@ -87,6 +87,16 @@ impl Parser {
 
     fn type_name(&mut self) -> Result<Type, Diagnostic> {
         let token = self.current().clone();
+        if self.consume(&Kind::LBracket) {
+            let element = self.type_name()?;
+            self.expect(&Kind::RBracket, "expected `]` after array element type")?;
+            return Type::array_of(element).ok_or_else(|| Diagnostic {
+                code: "E0109",
+                message: format!("arrays of `{}` are not supported", element.source_name()),
+                span: token.span,
+                help: Some("arrays can contain i64, f64, bool, or str values".to_owned()),
+            });
+        }
         let name = self.take_name("expected a type name")?;
         match name.as_str() {
             "i64" => Ok(Type::I64),
@@ -205,18 +215,34 @@ impl Parser {
             }
         } else {
             let expression = self.expression(0)?;
-            if let ExpressionKind::Call {
-                name,
-                mut arguments,
-            } = expression.kind.clone()
-            {
-                if name == "print" && arguments.len() == 1 {
-                    StatementKind::Print(arguments.remove(0))
+            if self.consume(&Kind::Equal) {
+                if let ExpressionKind::Index { array, index } = expression.kind {
+                    StatementKind::IndexAssign {
+                        array: *array,
+                        index: *index,
+                        value: self.expression(0)?,
+                    }
+                } else {
+                    return Err(self.error(
+                        "E0110",
+                        "only a variable or array element can be assigned",
+                        None,
+                    ));
+                }
+            } else {
+                if let ExpressionKind::Call {
+                    name,
+                    mut arguments,
+                } = expression.kind.clone()
+                {
+                    if name == "print" && arguments.len() == 1 {
+                        StatementKind::Print(arguments.remove(0))
+                    } else {
+                        StatementKind::Expr(expression)
+                    }
                 } else {
                     StatementKind::Expr(expression)
                 }
-            } else {
-                StatementKind::Expr(expression)
             }
         };
         let compound = matches!(
@@ -232,7 +258,23 @@ impl Parser {
 
     fn expression(&mut self, min_precedence: u8) -> Result<Expression, Diagnostic> {
         let mut left = self.prefix()?;
-        while let Some((op, precedence)) = self.binary_operator() {
+        loop {
+            if min_precedence <= 8 && self.consume(&Kind::LBracket) {
+                let index = self.expression(0)?;
+                self.expect(&Kind::RBracket, "expected `]` after array index")?;
+                let span = left.span;
+                left = Expression {
+                    kind: ExpressionKind::Index {
+                        array: Box::new(left),
+                        index: Box::new(index),
+                    },
+                    span,
+                };
+                continue;
+            }
+            let Some((op, precedence)) = self.binary_operator() else {
+                break;
+            };
             if precedence < min_precedence {
                 break;
             }
@@ -265,6 +307,23 @@ impl Parser {
             Kind::String(value) => {
                 self.advance();
                 ExpressionKind::String(value)
+            }
+            Kind::LBracket => {
+                self.advance();
+                let mut elements = Vec::new();
+                if !self.at(&Kind::RBracket) {
+                    loop {
+                        elements.push(self.expression(0)?);
+                        if !self.consume(&Kind::Comma) {
+                            break;
+                        }
+                        if self.at(&Kind::RBracket) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(&Kind::RBracket, "expected `]` after array elements")?;
+                ExpressionKind::Array(elements)
             }
             Kind::True => {
                 self.advance();

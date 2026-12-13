@@ -269,6 +269,15 @@ fn rewrite_block(
             | StatementKind::Print(value) => {
                 rewrite_expression(value, prefix, root, local_names, imports, sources)?;
             }
+            StatementKind::IndexAssign {
+                array,
+                index,
+                value,
+            } => {
+                rewrite_expression(array, prefix, root, local_names, imports, sources)?;
+                rewrite_expression(index, prefix, root, local_names, imports, sources)?;
+                rewrite_expression(value, prefix, root, local_names, imports, sources)?;
+            }
             StatementKind::Return(value) => {
                 if let Some(value) = value {
                     rewrite_expression(value, prefix, root, local_names, imports, sources)?;
@@ -317,6 +326,15 @@ fn rewrite_expression(
         ExpressionKind::Binary { left, right, .. } => {
             rewrite_expression(left, prefix, root, local_names, imports, sources)?;
             rewrite_expression(right, prefix, root, local_names, imports, sources)?;
+        }
+        ExpressionKind::Array(elements) => {
+            for element in elements {
+                rewrite_expression(element, prefix, root, local_names, imports, sources)?;
+            }
+        }
+        ExpressionKind::Index { array, index } => {
+            rewrite_expression(array, prefix, root, local_names, imports, sources)?;
+            rewrite_expression(index, prefix, root, local_names, imports, sources)?;
         }
         ExpressionKind::Call { name, arguments } => {
             if let Some((alias, function)) = name.split_once('.') {
@@ -369,6 +387,7 @@ fn standard_package(name: &str) -> Option<&'static str> {
         "gterm" => Some(include_str!("../../packages/gterm/src/lib.gold")),
         "gvec2" => Some(include_str!("../../packages/gvec2/src/lib.gold")),
         "gunit" => Some(include_str!("../../packages/gunit/src/lib.gold")),
+        "garray" => Some(include_str!("../../packages/garray/src/lib.gold")),
         _ => None,
     }
 }

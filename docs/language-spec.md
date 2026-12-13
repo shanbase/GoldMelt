@@ -19,7 +19,7 @@ Function syntax is `fn name(parameter: type, ...) -> type:`. Omit the arrow and 
 
 ## Types and variables
 
-The built-in types are `i64`, `f64`, `bool`, `str`, and `unit`. Integer literals are signed 64-bit values. Floating point literals use decimal notation. There is no implicit conversion. Local bindings are mutable and can be declared with `let name = value`, `let name: type = value`, or `name: type = value`. Assign to an existing variable with `name = value`.
+The built-in types are `i64`, `f64`, `bool`, `str`, and `unit`, plus mutable arrays `[i64]`, `[f64]`, `[bool]`, and `[str]`. Integer literals are signed 64-bit values. Floating point literals use decimal notation. There is no implicit conversion; call `to_f64(integer)` or `to_i64(float)` to convert explicitly. `to_i64` truncates toward zero. Local bindings are mutable and can be declared with `let name = value`, `let name: type = value`, or `name: type = value`. Assign to an existing variable with `name = value`.
 
 Bindings cannot shadow a name already visible in the current function scope. Variables declared in a branch or loop body are local to that block. A `for` loop variable is an `i64` and is local to its loop body.
 
@@ -30,7 +30,9 @@ Bindings cannot shadow a name already visible in the current function scope. Var
 - `if expression:` requires a `bool`; an optional `else:` supplies the other branch.
 - `while expression:` repeats while its `bool` condition is true.
 - `for item in start..end:` iterates over integer values from `start` inclusive to `end` exclusive, increasing by one. Both bounds are evaluated once before the loop.
+- Array literals such as `[2, 4, 6]` infer their element type. Access elements with `values[index]`, update them with `values[index] = value`, and get the number of elements with `len(values)`. Arrays are zero-based and bounds-checked; an invalid index traps the native program.
 - A function call may be used as a statement.
+- `assert(condition)` requires a `bool` and traps the native program if it is false.
 
 ```gold
 fn sum_to(limit: i64) -> i64:
@@ -61,4 +63,4 @@ Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. Concatenation al
 
 Lexer, parser, import, and type-checking errors show an error code, file path, line, source text, caret, and help where available. Clang errors include the invoked compiler command and its output.
 
-Arrays, structs, enums, methods, ranges as values, `break`/`continue`, generics, pattern matching, ownership, borrowing, concurrency, arbitrary native library bindings, and graphical windows are not accepted syntax in this version.
+Empty array literals, nested arrays, array resizing, structs, enums, methods, ranges as values, `break`/`continue`, generics, pattern matching, ownership, borrowing, concurrency, arbitrary native library bindings, and graphical window declarations are not accepted syntax in this version.

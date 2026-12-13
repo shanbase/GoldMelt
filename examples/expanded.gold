@@ -3,6 +3,7 @@ import gstats as stats
 import gterm
 import gvec2 as vector
 import gunit
+import garray
 
 fn main():
     title: str = "Gold " + "package demo"
@@ -16,6 +17,16 @@ fn main():
     print(stats.mean2(10.0, 14.0))
     print(vector.length2(3.0, 4.0))
     print(gunit.celsius_to_fahrenheit(0.0))
+    values: [i64] = [3, 1, 4]
+    print(garray.sum_i64(values))
+    values[1] = 9
+    print(values[1])
+    print(len(values))
+    scores: [f64] = [1.0, 2.0, 3.0]
+    print(garray.mean_f64(scores))
+    print(garray.dot_f64(scores, scores))
+    garray.scale_f64(scores, 2.0)
+    print(scores[2])
     gterm.say("counting with a half-open range:")
     for index in 1..4:
         print(index)

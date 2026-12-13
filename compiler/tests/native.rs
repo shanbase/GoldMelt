@@ -76,7 +76,7 @@ fn compiles_conditionals_and_returns_from_both_branches() {
 fn compiles_gold_extension_ranges_strings_and_standard_packages() {
     compile_and_run(
         "examples/expanded.gold",
-        "Gold package demo\nstrings can be compared\n0\n12\n5\n32\ncounting with a half-open range:\n1\n2\n3\n",
+        "Gold package demo\nstrings can be compared\n0\n12\n5\n32\n8\n9\n3\n2\n14\n6\ncounting with a half-open range:\n1\n2\n3\n",
     );
 }
 
@@ -174,6 +174,27 @@ fn melt_run_executes_a_built_native_binary_instead_of_reading_it_as_source() {
     assert_eq!(
         String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n"),
         "native run works\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn array_indexing_traps_out_of_bounds_access() {
+    let dir = temporary_dir();
+    let source = dir.join("bounds.gold");
+    fs::write(
+        &source,
+        "fn main():\n    values: [i64] = [7]\n    print(values[1])\n",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .arg("run")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        !run.status.success(),
+        "out-of-bounds access unexpectedly ran"
     );
     fs::remove_dir_all(dir).unwrap();
 }

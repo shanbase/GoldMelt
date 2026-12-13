@@ -117,6 +117,31 @@ fn check_block(
                     value.span,
                 )?;
             }
+            StatementKind::IndexAssign {
+                array,
+                index,
+                value,
+            } => {
+                let array_type = expression_type(array, names, functions)?;
+                let element_type = array_type.array_element().ok_or_else(|| {
+                    error(
+                        "E0218",
+                        "index assignment requires an array",
+                        array.span,
+                        None,
+                    )
+                })?;
+                expect_type(
+                    Type::I64,
+                    expression_type(index, names, functions)?,
+                    index.span,
+                )?;
+                expect_type(
+                    element_type,
+                    expression_type(value, names, functions)?,
+                    value.span,
+                )?;
+            }
             StatementKind::Return(value) => {
                 match (function.return_type, value) {
                     (Type::Unit, None) => {}
@@ -213,6 +238,36 @@ fn expression_type(
         ExpressionKind::Float(_) => Ok(Type::F64),
         ExpressionKind::Bool(_) => Ok(Type::Bool),
         ExpressionKind::String(_) => Ok(Type::Str),
+        ExpressionKind::Array(elements) => {
+            let Some(first) = elements.first() else {
+                return Err(error(
+                    "E0219",
+                    "cannot infer the type of an empty array",
+                    expression.span,
+                    Some("add at least one element; empty array literals are not supported yet"),
+                ));
+            };
+            let element_type = expression_type(first, names, functions)?;
+            let array_type = Type::array_of(element_type).ok_or_else(|| {
+                error(
+                    "E0220",
+                    format!(
+                        "arrays of `{}` are not supported",
+                        element_type.source_name()
+                    ),
+                    first.span,
+                    None,
+                )
+            })?;
+            for element in &elements[1..] {
+                expect_type(
+                    element_type,
+                    expression_type(element, names, functions)?,
+                    element.span,
+                )?;
+            }
+            Ok(array_type)
+        }
         ExpressionKind::Name(name) => names.get(name).copied().ok_or_else(|| {
             error(
                 "E0209",
@@ -277,7 +332,77 @@ fn expression_type(
                 )),
             }
         }
+        ExpressionKind::Index { array, index } => {
+            let array_type = expression_type(array, names, functions)?;
+            let element_type = array_type
+                .array_element()
+                .ok_or_else(|| error("E0221", "indexing requires an array", array.span, None))?;
+            expect_type(
+                Type::I64,
+                expression_type(index, names, functions)?,
+                index.span,
+            )?;
+            Ok(element_type)
+        }
         ExpressionKind::Call { name, arguments } => {
+            if name == "assert" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0225",
+                        format!("`assert` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::Bool,
+                    expression_type(&arguments[0], names, functions)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::Unit);
+            }
+            if name == "to_f64" || name == "to_i64" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0224",
+                        format!("`{name}` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let argument_type = expression_type(&arguments[0], names, functions)?;
+                let expected = if name == "to_f64" {
+                    Type::I64
+                } else {
+                    Type::F64
+                };
+                expect_type(expected, argument_type, arguments[0].span)?;
+                return Ok(if name == "to_f64" {
+                    Type::F64
+                } else {
+                    Type::I64
+                });
+            }
+            if name == "len" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0222",
+                        format!("`len` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let ty = expression_type(&arguments[0], names, functions)?;
+                if ty.array_element().is_some() {
+                    return Ok(Type::I64);
+                }
+                return Err(error(
+                    "E0223",
+                    "`len` expects an array",
+                    arguments[0].span,
+                    None,
+                ));
+            }
             let function = functions.get(name.as_str()).ok_or_else(|| {
                 error(
                     "E0212",

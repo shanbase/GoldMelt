@@ -27,6 +27,8 @@ pub enum Kind {
     For,
     LParen,
     RParen,
+    LBracket,
+    RBracket,
     Colon,
     Comma,
     Dot,
@@ -237,6 +239,8 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                 match ch {
                     '(' => Kind::LParen,
                     ')' => Kind::RParen,
+                    '[' => Kind::LBracket,
+                    ']' => Kind::RBracket,
                     ':' => Kind::Colon,
                     ',' => Kind::Comma,
                     '.' if bytes.get(offset) == Some(&b'.') => {

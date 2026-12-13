@@ -35,6 +35,10 @@ pub enum Type {
     F64,
     Bool,
     Str,
+    ArrayI64,
+    ArrayF64,
+    ArrayBool,
+    ArrayStr,
     Unit,
 }
 
@@ -53,6 +57,11 @@ pub enum StatementKind {
     },
     Assign {
         name: String,
+        value: Expression,
+    },
+    IndexAssign {
+        array: Expression,
+        index: Expression,
         value: Expression,
     },
     Return(Option<Expression>),
@@ -87,7 +96,12 @@ pub enum ExpressionKind {
     Float(f64),
     Bool(bool),
     String(String),
+    Array(Vec<Expression>),
     Name(String),
+    Index {
+        array: Box<Expression>,
+        index: Box<Expression>,
+    },
     Unary {
         op: UnaryOp,
         value: Box<Expression>,
@@ -132,7 +146,31 @@ impl Type {
             Type::F64 => "f64",
             Type::Bool => "bool",
             Type::Str => "str",
+            Type::ArrayI64 => "[i64]",
+            Type::ArrayF64 => "[f64]",
+            Type::ArrayBool => "[bool]",
+            Type::ArrayStr => "[str]",
             Type::Unit => "unit",
+        }
+    }
+
+    pub fn array_element(self) -> Option<Type> {
+        match self {
+            Type::ArrayI64 => Some(Type::I64),
+            Type::ArrayF64 => Some(Type::F64),
+            Type::ArrayBool => Some(Type::Bool),
+            Type::ArrayStr => Some(Type::Str),
+            _ => None,
+        }
+    }
+
+    pub fn array_of(element: Type) -> Option<Type> {
+        match element {
+            Type::I64 => Some(Type::ArrayI64),
+            Type::F64 => Some(Type::ArrayF64),
+            Type::Bool => Some(Type::ArrayBool),
+            Type::Str => Some(Type::ArrayStr),
+            _ => None,
         }
     }
 }

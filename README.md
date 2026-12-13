@@ -52,11 +52,11 @@ fn main():
     print(gstats.mean2(10.0, 14.0))
 ```
 
-The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, and `gunit` as first-party Gold packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). External packages currently use local paths; a network registry and native C/ABI bindings are not part of this release.
+The compiler includes `gmath`, `gstats`, `gterm`, `gvec2`, `gunit`, and `garray` as first-party Gold packages. They can be imported without adding a dependency. Their source and APIs are in [the package catalog](docs/packages.md). External packages currently use local paths; a network registry and native C/ABI bindings are not part of this release.
 
 ## Language
 
-Gold currently supports `i64`, `f64`, `bool`, `str`, and `unit`; typed and inferred mutable local variables; assignments; functions and recursive calls; arithmetic and comparisons; `and`, `or`, and `not`; `if`/`else`; `while`; half-open integer `for value in start..end` loops; calls; `return`; and `print`. Strings support `+`, `==`, and `!=` in addition to `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes.
+Gold currently supports `i64`, `f64`, `bool`, `str`, `unit`, and mutable arrays of those value types except `unit`; typed and inferred mutable local variables; array indexing and bounds checks; assignments; functions and recursive calls; explicit numeric conversions; arithmetic and comparisons; `and`, `or`, and `not`; `if`/`else`; `while`; half-open integer `for value in start..end` loops; calls; `return`; and `print`. Strings support `+`, `==`, and `!=` in addition to `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes.
 
 ```gold
 fn sum_to(limit: i64) -> i64:
@@ -69,9 +69,11 @@ fn main():
     message: str = "sum=" + " ready"
     print(message)
     print(sum_to(5))
+    values: [i64] = [2, 4, 6]
+    print(values[1])
 ```
 
-The language and command references describe the supported behavior in detail. Arrays, structs, generics, ownership and borrowing, asynchronous code, arbitrary C libraries, and graphical windows are not implemented yet. `gterm` provides real terminal output helpers; it is not a windowing toolkit.
+The language and command references describe the supported behavior in detail. Structs, generics, ownership and borrowing, asynchronous code, arbitrary C libraries, and a full graphical widget/event toolkit are not implemented yet. `gterm` provides terminal output helpers.
 
 ## Build in GitHub Actions
 
