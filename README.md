@@ -5,9 +5,9 @@ Gold is an indentation-based, statically typed language. Melt is its Rust compil
 ## Requirements
 
 - Rust stable (edition 2024)
-- LLVM with Clang 16 or newer on `PATH`, or the Clang executable set in `MELT_CLANG`
+- LLVM with Clang 16 or newer. Melt searches `MELT_CLANG`, `PATH`, and standard install locations, then offers to install Clang with the available system package manager when it cannot find it.
 
-Clang and LLVM are needed at build time. They are not runtime dependencies of generated programs. A native target linker and the platform C runtime are also needed.
+Clang and LLVM are needed at build time. They are not runtime dependencies of generated programs. A native target linker and the platform C runtime are also needed. Automatic installation may prompt for permission through the system package manager. Set `MELT_CLANG` to a specific Clang executable to override detection.
 
 ## Compile a Gold file with GitHub Actions
 

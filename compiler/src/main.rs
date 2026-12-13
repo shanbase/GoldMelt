@@ -12,6 +12,7 @@ mod diagnostics;
 mod lexer;
 mod parser;
 mod semantic;
+mod toolchain;
 
 #[derive(Parser)]
 #[command(
@@ -129,7 +130,7 @@ fn compile(
     {
         fs::create_dir_all(parent)?;
     }
-    let clang = std::env::var("MELT_CLANG").unwrap_or_else(|_| "clang".to_owned());
+    let clang = toolchain::resolve_clang().map_err(diagnostics::MeltError::Io)?;
     let mut command = Command::new(&clang);
     command.arg(&ir_path).arg("-o").arg(&executable);
     if release {
@@ -139,7 +140,8 @@ fn compile(
     }
     let result = command.output().map_err(|error| {
         diagnostics::MeltError::Io(format!(
-            "could not start Clang ({clang}): {error}; install LLVM/Clang or set MELT_CLANG"
+            "could not start Clang ({}): {error}",
+            clang.display()
         ))
     })?;
     if !result.status.success() {
