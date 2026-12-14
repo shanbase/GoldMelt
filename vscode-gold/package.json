@@ -2,7 +2,7 @@
   "name": "gold-language",
   "displayName": "Gold Language",
   "description": "Local language support and IntelliSense for the Gold programming language.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "goldmelt",
   "license": "MIT",
   "repository": {

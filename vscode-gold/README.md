@@ -16,11 +16,11 @@ The extension runs its analysis inside the local VS Code extension host. Compile
 
 ## Install the VSIX
 
-Install `gold-language-0.4.0.vsix` from the project release, or build it from this directory with Node.js installed:
+Install `gold-language-0.4.1.vsix` from the project release, or build it from this directory with Node.js installed:
 
 ```powershell
 npx --yes @vscode/vsce package
-code --install-extension .\gold-language-0.4.0.vsix
+code --install-extension .\gold-language-0.4.1.vsix
 ```
 
 Build Melt from the repository root and make `melt` available on `PATH`. If Melt is installed elsewhere, set **Gold: Melt Path** (`gold.meltPath`) to its executable path in VS Code settings. For example:

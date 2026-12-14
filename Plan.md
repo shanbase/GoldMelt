@@ -1,5 +1,10 @@
 # Gold and Melt implementation plan
 
+## 0.4.1 release
+
+- Make the Windows setup offer an authenticated LLVM/Clang installation by default so new users can build native Gold programs immediately.
+- Keep LLVM optional for existing toolchain users, skip it when Clang is found, and preserve per-user installation for Gold and Melt.
+
 ## 0.4.0 release
 
 - Prefer Python-style `def` declarations and `True`/`False` literals while keeping the earlier spellings compatible.
