@@ -1,6 +1,6 @@
 [package]
 name = "nn"
-version = "0.1.0"
+version = "0.2.0"
 
 # Neural-network building blocks: activation functions and dense layers.
 # Implemented in Rust (src/lib.rs); `nn` is the new name, `gnn` remains as
@@ -52,3 +52,9 @@ names = ["nn", "gnn"]
 name = "init_weights"
 params = ["[f64]", "i64"]
 names = ["nn", "gnn"]
+
+[[native.function]]
+name = "activation_name"
+params = ["i64"]
+returns = "str"
+names = ["nn"]

@@ -1,18 +1,26 @@
 import time
 
-fn fib(n: i64) -> i64:
+# Naive recursive Fibonacci: fib(40) with no memoization. Only the
+# fib(40) call is timed; the checksum is the result itself (102334155).
+
+def fib(n: i64) -> i64:
     if n <= 1:
         return n
     return fib(n - 1) + fib(n - 2)
 
-fn main():
-    n: i64 = 30
-    while n <= 40:
-        rep: i64 = 0
-        while rep < 5:
-            start: f64 = time.now_seconds()
-            result: i64 = fib(n)
-            elapsed: f64 = time.now_seconds() - start
-            print(to_str(n) + " " + to_str(result) + " " + to_str(elapsed))
-            rep = rep + 1
-        n = n + 2
+def format_elapsed(elapsed: f64) -> str:
+    micros: i64 = to_i64(round(elapsed * 1000000.0))
+    if micros < 0:
+        micros = 0
+    whole: i64 = micros / 1000000
+    frac: i64 = micros % 1000000
+    frac_text: str = to_str(frac)
+    while len(frac_text) < 6:
+        frac_text = "0" + frac_text
+    return to_str(whole) + "." + frac_text
+
+def main():
+    start: f64 = time.now_seconds()
+    checksum: i64 = fib(40)
+    elapsed: f64 = time.now_seconds() - start
+    print("fib checksum=" + to_str(checksum) + " elapsed=" + format_elapsed(elapsed))

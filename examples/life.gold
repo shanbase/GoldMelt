@@ -1,0 +1,88 @@
+import window
+
+# Conway's Game of Life in a window, following the event-loop shape of
+# snake.gold: poll events, step the simulation, draw, present, sleep.
+# The grid is a flat [i64] of 0/1 cells; each step writes the next
+# generation into a second grid and the two swap roles. A glider and a
+# blinker are seeded below. Press Esc or close the window to quit.
+
+def step_life(grid: [i64], following: [i64], cols: i64, rows: i64):
+    y: i64 = 0
+    while y < rows:
+        x: i64 = 0
+        while x < cols:
+            neighbors: i64 = 0
+            dy: i64 = -1
+            while dy <= 1:
+                dx: i64 = -1
+                while dx <= 1:
+                    if dx != 0 or dy != 0:
+                        nx: i64 = x + dx
+                        ny: i64 = y + dy
+                        if nx >= 0 and nx < cols:
+                            if ny >= 0 and ny < rows:
+                                if grid[ny * cols + nx] == 1:
+                                    neighbors = neighbors + 1
+                    dx = dx + 1
+                dy = dy + 1
+            alive: bool = grid[y * cols + x] == 1
+            next_value: i64 = 0
+            if neighbors == 3 or (alive and neighbors == 2):
+                next_value = 1
+            following[y * cols + x] = next_value
+            x = x + 1
+        y = y + 1
+
+def draw_life(win: i64, grid: [i64], cols: i64, rows: i64, cell: i64):
+    window.clear(win, window.rgb(16, 16, 24))
+    live_color: i64 = window.rgb(120, 220, 140)
+    y: i64 = 0
+    while y < rows:
+        x: i64 = 0
+        while x < cols:
+            if grid[y * cols + x] == 1:
+                window.fill_rect(win, x * cell + 1, y * cell + 1, cell - 2, cell - 2, live_color)
+            x = x + 1
+        y = y + 1
+
+def main():
+    cell: i64 = 12
+    cols: i64 = 48
+    rows: i64 = 36
+    win: i64 = window.open_window("Gold Life", cols * cell, rows * cell)
+    if win == 0:
+        print("could not open a window")
+        return
+    grid: [i64] = new_i64(cols * rows)
+    following: [i64] = new_i64(cols * rows)
+    # Glider near the top-left corner.
+    grid[3 * cols + 5] = 1
+    grid[4 * cols + 6] = 1
+    grid[5 * cols + 4] = 1
+    grid[5 * cols + 5] = 1
+    grid[5 * cols + 6] = 1
+    # Blinker near the right side.
+    grid[12 * cols + 34] = 1
+    grid[12 * cols + 35] = 1
+    grid[12 * cols + 36] = 1
+    events: [i64] = new_i64(8)
+    running: bool = true
+    while running and window.window_is_open(win):
+        kind: i64 = window.poll(win, events)
+        while kind != window.event_none():
+            if kind == window.event_quit():
+                running = false
+            if kind == window.event_key_down():
+                key: i64 = window.event_key(events)
+                if key == window.vk_escape():
+                    running = false
+            kind = window.poll(win, events)
+        if running:
+            step_life(grid, following, cols, rows)
+            tmp_grid: [i64] = grid
+            grid = following
+            following = tmp_grid
+        draw_life(win, grid, cols, rows, cell)
+        window.present(win)
+        window.sleep_ms(120)
+    window.close_window(win)

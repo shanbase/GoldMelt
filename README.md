@@ -1,64 +1,6 @@
 # Gold and Melt
 
-Gold is an indentation-based, statically typed programming language. Melt is its compiler. Melt checks Gold source, lowers it to LLVM IR, and invokes Clang to produce a native executable. The executable does not need Melt or a Gold runtime to run.
-
-The preferred source extension is `.gold`. Existing `.gld` files remain supported. Packages come in two flavors: Gold packages (compiled from source with the program) and Rust packages (compiled to a static library and linked in). The first-party standard library is written in Rust.
-
-## Quick start
-
-Requirements for building Melt are Rust stable (edition 2024) and LLVM/Clang 16 or newer. Clang is only needed when Melt builds a native executable. Melt searches `MELT_CLANG`, `PATH`, and common install locations, then offers to install Clang with the available system package manager if needed.
-
-```powershell
-cargo build --release -p melt
-melt init hello-project
-cd hello-project
-melt run
-```
-
-Or compile a standalone file:
-
-```powershell
-melt check examples/hello.gold
-melt build examples/hello.gold
-melt run examples/hello.gold
-melt run .melt/build/hello.exe
-```
-
-`melt build` prints module loading, type checking, LLVM generation, Clang version, elapsed time, and the executable and LLVM IR paths. Add `--release` for Clang's `-O2` optimization. Use `-o PATH` to choose the executable path.
-
-On Windows, install the released setup package from [GoldMelt releases](https://github.com/shanbase/GoldMelt/releases). The per-user installer adds `melt` and `forge` to your user `PATH` and prioritizes its directory over older Melt installs; it can install the Gold VS Code extension and offers to download and install LLVM 23.1.7 for native builds. The LLVM component is selected by default, downloads the official 640 MB MSI with SHA-256 verification, and asks for administrator approval only when launching LLVM's installer. The VS Code extension provides local completions, hover help, signature help, navigation, and compiler diagnostics; Gold source stays on your computer.
-
-## Gold project and packages
-
-`melt init` creates `Gold.toml` and `src/main.gold`. `melt build`, `melt check`, and `melt run` without a source argument use the manifest entry point.
-
-```toml
-[package]
-name = "demo"
-version = "0.1.0"
-entry = "src/main.gold"
-
-[dependencies]
-my_math = { path = "../my-math" }
-```
-
-Add a local package using `melt add PATH`; Melt reads its import name from `Gold.toml`. Use `--as NAME` to choose a different import name. The explicit `melt add NAME --path PATH` form remains supported. A Gold package directory contains `Gold.toml` and `src/lib.gold`; a Rust package contains `Gold.toml` with a `[native]` table and `src/lib.rs`. Dependencies can themselves import other packages declared in their manifest. Paths are relative to the manifest that declares them. Package functions are linked into the consuming program; no package runtime is needed.
-
-```gold
-import math
-import text
-
-def main():
-    distance: i64 = math.abs_i64(-12)
-    print(distance)
-    print(math.mean2(10.0, 14.0))
-```
-
-The compiler includes `math`, `text`, `nn`, `file`, `time`, `term`, and `window` as first-party packages, implemented in Rust under [`packages/`](packages/). They can be imported without adding a dependency; their APIs are in [the package catalog](docs/packages.md). The legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases with their original function sets. On Windows, `window` opens native windows with canvas drawing and label/button/entry widgets plus message dialogs; on other systems it uses the terminal. External packages come from local paths (`melt add`) or from the Forge Registry: `forge install window` adds a project dependency, while `forge install --user window` makes it available to your projects from the user package store. See [Forge](docs/forge.md).
-
-## Language
-
-Gold currently supports `i64`, `f64`, `bool`, `str`, `unit`, and mutable arrays of those value types except `unit`; typed and inferred mutable local variables; array indexing and bounds checks; assignments; functions declared with Python-style `def` (or the compatible `fn` spelling); recursive calls; explicit numeric conversions; arithmetic and comparisons; short-circuiting `and` and `or`; `not`; `if`/`elif`/`else`; `while`; half-open integer `for value in start..end` loops; calls; `return`; and `print`. Boolean literals accept `True`/`False` and `true`/`false`. Strings support `+`, `==`, and `!=` in addition to `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes.
+Gold is an indentation-based, statically typed programming language. Melt is its compiler: it checks Gold source, lowers it to LLVM IR, and invokes Clang to produce a native executable that needs no Gold runtime to run.
 
 ```gold
 def sum_to(limit: i64) -> i64:
@@ -68,30 +10,114 @@ def sum_to(limit: i64) -> i64:
     return total
 
 def main():
-    message: str = "sum=" + " ready"
-    print(message)
-    print(sum_to(5))
-    values: [i64] = [2, 4, 6]
-    print(values[1])
+    print("sum=" + to_str(sum_to(5)))
 ```
 
-The language and command references describe the supported behavior in detail. Structs, generics, references, asynchronous code, arbitrary C libraries, and a full graphical widget/event toolkit are not implemented yet. Managed strings and arrays follow compile-time ownership with `clone` for explicit copies; see the [memory model](docs/memory-model.md). `break`/`continue` are supported in loops. `gterm` provides terminal output helpers.
+## Quick start
 
-## Build in GitHub Actions
+You need Rust (stable, edition 2024) to build Melt itself, and Clang 16 or newer (LLVM) to build Gold programs. Native Rust packages — including the whole standard library — also need `rustc` on PATH.
 
-To compile without a local Rust or Clang setup, commit a `.gold` or `.gld` file to this repository. Open **Actions → Compile Gold program → Run workflow**, choose the branch and source path (for example, `examples/expanded.gold`). The workflow builds and runs the program on Windows and Linux. The regular CI workflow also checks formatting and lint, runs compiler tests, and compiles/runs package examples on both platforms.
+```sh
+cargo build --release -p melt
+melt init hello
+cd hello
+melt run
+```
+
+Or compile a single file, no project needed:
+
+```sh
+melt check examples/hello.gold
+melt build examples/hello.gold
+melt run examples/hello.gold
+melt run .melt/build/hello.exe
+```
+
+On Windows, the [GoldMelt setup](docs/windows-install.md) installs `melt` and `forge` per-user, puts them first on your PATH, and can install Clang and the VS Code extension for you.
+
+## Projects
+
+`melt init` creates a `melt.toml` manifest (legacy `Gold.toml` is still accepted everywhere), `src/main.gold`, and a `.gitignore`. The manifest is the whole project description:
+
+```toml
+[package]
+name = "hello"
+version = "0.1.0"
+entry = "src/main.gold"
+
+[dependencies]
+geom = { path = "../geom" }
+window = { version = "0.2.0" }
+```
+
+`melt build`, `melt run`, and `melt check` with no source argument use the nearest manifest's entry point, so a project build is always just `melt build`. Explicit files still work for ad-hoc programs: `melt build scratch.gold`.
+
+Builds speak in Melt's own voice on stderr (your program's stdout stays clean):
+
+```
+[melt] goldnote 0.1.0
+[melt] gathering 3 source file(s)
+[melt] compiling window
+[melt] compiling goldnote
+[melt] checked 103 function(s)
+[melt] linking C:\...\GoldNote\.melt\build\main.exe
+[melt] done in 3.172s
+```
+
+Artifacts (executable, LLVM IR, runtime copies, native libraries) always land in `.melt/build/`. `melt clean` removes only that subdirectory; `.melt/` itself is Melt's per-project state folder and is preserved. `-q` silences the log, `-v` adds `[melt:debug]` phase timings and artifact paths, `--release` switches Clang from `-O0 -g` to `-O2`.
+
+## Language in brief
+
+Types are `i64`, `f64`, `bool`, `str`, `unit`, and mutable arrays of the scalar/string types. There are no implicit conversions (`to_i64`/`to_f64` are explicit), no structs or generics, and no top-level statements — a file is imports followed by functions. `def` is the canonical spelling (legacy `fn` works), locals need no marker or a `let`, and `and`/`or` short-circuit.
+
+Strings and arrays are heap values with compile-time ownership: storing a value moves it, call arguments borrow it, and `clone()` makes an explicit copy. The checker rejects use-after-move and double-free before any code is generated.
+
+```gold
+import math
+
+def main():
+    scores: [f64] = new_f64(3)
+    scores[0] = math.mean2(2.0, 4.0)
+    print(scores[0])
+    print("ready")
+```
+
+Full rules: [language reference](docs/language-spec.md) and [memory model](docs/memory-model.md).
+
+## Packages
+
+The standard library is eight Rust packages — `math`, `text`, `json`, `nn`, `file`, `time`, `term`, `window` — embedded in Melt, so `import math` needs no installation. Legacy `g*` names (`gmath`, `gtext`, ...) keep their original function sets. Real windows exist on Windows; other platforms get terminal fallbacks. The full catalog is in [docs/packages.md](docs/packages.md).
+
+Third-party and pinned packages come from the [Forge registry](https://github.com/shanbase/forge-registry): `forge install <name>` drops the package into `forge_package/`, records a checksum in `forge.lock`, and adds a version dependency to your manifest. Local packages attach with `melt add <dir>`. See [Forge](docs/forge.md) and [package authoring](docs/package-authoring.md).
+
+## Tooling
+
+- **VS Code**: syntax highlighting plus a local language server (`melt lsp`) for completions, hover, signature help, go-to-definition, outline, and live diagnostics. See [vscode-gold/README.md](vscode-gold/README.md).
+- **Benchmarks**: Gold-vs-Rust comparisons with one runner live in [BenchTest/](BenchTest/README.md).
+- **Examples**: a guided tour in [examples/README.md](examples/README.md).
 
 ## Documentation
 
-- [Getting started and CLI reference](docs/getting-started.md)
-- [Full Melt command reference](docs/cli.md)
-- [Gold language reference](docs/language-spec.md)
-- [Package catalog and API](docs/packages.md)
-- [Create and publish a Gold package](docs/package-authoring.md)
-- [Forge package manager](docs/forge.md)
-- [Compiler architecture](docs/compiler-architecture.md)
-- [Memory behavior](docs/memory-model.md)
-- [Windows installation](docs/windows-install.md)
-- [VS Code support](vscode-gold/README.md)
-- [Changelog](CHANGELOG.md)
-- [Implementation plan](Plan.md)
+| Guide | What it covers |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Build Melt, create and run projects, packages, editor setup |
+| [Language reference](docs/language-spec.md) | Syntax, types, operators, builtins, diagnostics |
+| [Memory model](docs/memory-model.md) | Ownership, moves, borrows, deterministic cleanup |
+| [Package catalog](docs/packages.md) | Every standard-library function, by package |
+| [CLI reference](docs/cli.md) | Every `melt` and `forge` command and flag |
+| [Forge](docs/forge.md) | Registry installs, lockfiles, the user package store |
+| [Package authoring](docs/package-authoring.md) | Gold and Rust packages, the native ABI, publishing |
+| [Compiler architecture](docs/compiler-architecture.md) | Pipeline and module map for Melt itself |
+| [Windows install](docs/windows-install.md) | Setup package, portable build, LLVM |
+
+## Building Melt from source
+
+```sh
+cargo build --release -p melt   # produces target/release/melt.exe and forge.exe
+cargo test -p melt              # native integration tests (compile + run real programs)
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+CI gates on formatting, clippy, the release build, and the test suite on Ubuntu and Windows. To compile a Gold file without a local toolchain, use the **Compile Gold program** workflow in GitHub Actions.
+
+License: MIT.

@@ -10,7 +10,21 @@ use crate::{
     lexer, parser,
 };
 
+/// Legacy manifest file name, still accepted for existing projects.
 pub const MANIFEST_FILE: &str = "Gold.toml";
+/// Preferred manifest file name written by `melt init`.
+pub const PREFERRED_MANIFEST_FILE: &str = "melt.toml";
+/// Manifest file names searched (in preference order) in a directory:
+/// `melt.toml` wins when both are present.
+pub const MANIFEST_FILES: &[&str] = &[PREFERRED_MANIFEST_FILE, MANIFEST_FILE];
+
+/// The manifest file in `dir`, preferring `melt.toml` over `Gold.toml`.
+pub fn manifest_in_dir(dir: &Path) -> Option<PathBuf> {
+    MANIFEST_FILES
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.is_file())
+}
 
 #[derive(Debug, Clone)]
 pub struct SourceFile {
@@ -56,7 +70,7 @@ impl Dependency {
     }
 }
 
-/// A function exported by a native package, declared in Gold.toml.
+/// A function exported by a native package, declared in the package manifest.
 #[derive(Debug, Clone)]
 pub struct NativeFunction {
     pub name: String,
@@ -67,7 +81,7 @@ pub struct NativeFunction {
     pub names: Vec<String>,
 }
 
-/// `[native]` table of a Gold.toml: the package is implemented in Rust.
+/// `[native]` table of a manifest: the package is implemented in Rust.
 #[derive(Debug, Clone)]
 pub struct NativeConfig {
     pub language: String,
@@ -413,7 +427,7 @@ impl Loader {
         }))
     }
 
-    /// Resolve `import` through the importing package's own Gold.toml
+    /// Resolve `import` through the importing package's own manifest
     /// `[dependencies]`: a `path` entry points at a local directory, a
     /// `version` entry points at `forge_package/<name>` under that
     /// package's project root.
@@ -425,10 +439,9 @@ impl Loader {
         let Some(root) = &current.package_root else {
             return Ok(None);
         };
-        let manifest_path = root.join(MANIFEST_FILE);
-        if !manifest_path.is_file() {
+        let Some(manifest_path) = manifest_in_dir(root) else {
             return Ok(None);
-        }
+        };
         let manifest = read_manifest(&manifest_path)?;
         let Some(dependency) = manifest.dependencies.get(&import.name) else {
             return Ok(None);
@@ -438,7 +451,7 @@ impl Loader {
         }
         if dependency.version.is_some() {
             let package_root = root.join(FORGE_PACKAGE_DIR).join(&import.name);
-            let package_root = if package_root.join(MANIFEST_FILE).is_file() {
+            let package_root = if manifest_in_dir(&package_root).is_some() {
                 package_root
             } else if let Ok(user_root) = user_space_root() {
                 let user_package = user_root.join(FORGE_PACKAGE_DIR).join(&import.name);
@@ -451,7 +464,7 @@ impl Loader {
             } else {
                 package_root
             };
-            if !package_root.join(MANIFEST_FILE).is_file() {
+            if manifest_in_dir(&package_root).is_none() {
                 return Err(self.render(Diagnostic {
                     code: "E0403",
                     message: format!(
@@ -469,14 +482,14 @@ impl Loader {
     }
 
     /// Build the module location for a package rooted at `package_root`,
-    /// detecting native (Rust) packages from their Gold.toml.
+    /// detecting native (Rust) packages from their manifest.
     fn package_location(
         &self,
         import: &ast::Import,
         package_root: PathBuf,
     ) -> Result<ModuleLocation, MeltError> {
-        let dep_manifest_path = package_root.join(MANIFEST_FILE);
-        if dep_manifest_path.is_file() {
+        let dep_manifest_path = manifest_in_dir(&package_root);
+        if let Some(dep_manifest_path) = dep_manifest_path {
             let dep_manifest = read_manifest(&dep_manifest_path)?;
             if let Some(config) = &dep_manifest.native {
                 let native =
@@ -503,7 +516,7 @@ impl Loader {
                 message,
                 span: import.span,
                 help: Some(
-                    "check the path and Gold.toml in this dependency. Reinstall with `forge install "
+                    "check the path and melt.toml/Gold.toml in this dependency. Reinstall with `forge install "
                         .to_owned()
                         + &import.name
                         + "` if it came from Forge",
@@ -638,13 +651,11 @@ fn rewrite_expression(
 }
 
 fn module_display_name(location: &ModuleLocation) -> String {
-    if let Some(root) = &location.package_root {
-        let manifest_path = root.join(MANIFEST_FILE);
-        if manifest_path.is_file()
-            && let Ok(manifest) = read_manifest(&manifest_path)
-        {
-            return manifest.name;
-        }
+    if let Some(root) = &location.package_root
+        && let Some(manifest_path) = manifest_in_dir(root)
+        && let Ok(manifest) = read_manifest(&manifest_path)
+    {
+        return manifest.name;
     }
     location
         .path
@@ -670,7 +681,7 @@ pub fn find_forge_package(name: &str, start: &Path) -> Option<PathBuf> {
     };
     start.ancestors().find_map(|directory| {
         let candidate = directory.join(FORGE_PACKAGE_DIR).join(name);
-        candidate.join(MANIFEST_FILE).is_file().then_some(candidate)
+        manifest_in_dir(&candidate).is_some().then_some(candidate)
     })
 }
 
@@ -697,7 +708,7 @@ pub fn user_space_root() -> Result<PathBuf, String> {
 }
 
 /// The project root directory containing `start`: nearest ancestor with a
-/// Gold.toml, falling back to the start directory itself.
+/// manifest (`melt.toml` or `Gold.toml`), falling back to the start directory itself.
 pub fn project_root(start: &Path) -> PathBuf {
     if let Some(manifest) = find_manifest(Some(start)) {
         return manifest
@@ -949,13 +960,12 @@ fn location_key(location: &ModuleLocation) -> String {
 }
 
 pub fn package_entry(root: &Path) -> Result<PathBuf, String> {
-    let manifest_path = root.join(MANIFEST_FILE);
-    if !manifest_path.is_file() {
+    let Some(manifest_path) = manifest_in_dir(root) else {
         return Err(format!(
-            "Gold package manifest not found: {}",
-            manifest_path.display()
+            "package manifest not found (expected melt.toml or Gold.toml) in {}",
+            root.display()
         ));
-    }
+    };
     let manifest = read_manifest(&manifest_path).map_err(|error| error.to_string())?;
     if let Some(config) = &manifest.native {
         let source = root.join(&config.source);
@@ -984,13 +994,12 @@ pub fn package_entry(root: &Path) -> Result<PathBuf, String> {
 
 /// Return the package's declared name for the convenient `melt add PATH` form.
 pub fn package_name(root: &Path) -> Result<String, String> {
-    let manifest_path = root.join(MANIFEST_FILE);
-    if !manifest_path.is_file() {
+    let Some(manifest_path) = manifest_in_dir(root) else {
         return Err(format!(
-            "Gold package manifest not found: {}",
-            manifest_path.display()
+            "package manifest not found (expected melt.toml or Gold.toml) in {}",
+            root.display()
         ));
-    }
+    };
     read_manifest(&manifest_path)
         .map(|manifest| manifest.name)
         .map_err(|error| error.to_string())
@@ -1000,10 +1009,7 @@ pub fn find_manifest(start: Option<&Path>) -> Option<PathBuf> {
     let start = start
         .map(Path::to_path_buf)
         .or_else(|| std::env::current_dir().ok())?;
-    start
-        .ancestors()
-        .map(|directory| directory.join(MANIFEST_FILE))
-        .find(|manifest| manifest.is_file())
+    start.ancestors().find_map(manifest_in_dir)
 }
 
 pub fn read_manifest(path: &Path) -> Result<Manifest, MeltError> {
@@ -1074,9 +1080,10 @@ pub fn read_manifest(path: &Path) -> Result<Manifest, MeltError> {
 
 pub fn manifest_entry(start: Option<&Path>) -> Result<PathBuf, MeltError> {
     let path = find_manifest(start).ok_or_else(|| {
-        MeltError::Io(format!(
-            "no {MANIFEST_FILE} found\nhelp: run `melt init` or pass a source file"
-        ))
+        MeltError::Io(
+            "no melt.toml or Gold.toml found\nhelp: run `melt init` or pass a source file"
+                .to_owned(),
+        )
     })?;
     let manifest = read_manifest(&path)?;
     let entry = manifest.root.join(&manifest.entry);
@@ -1092,13 +1099,13 @@ pub fn manifest_entry(start: Option<&Path>) -> Result<PathBuf, MeltError> {
 
 pub fn init_project(directory: &Path) -> Result<(), MeltError> {
     fs::create_dir_all(directory)?;
-    let manifest_path = directory.join(MANIFEST_FILE);
-    if manifest_path.exists() {
+    if let Some(existing) = manifest_in_dir(directory) {
         return Err(MeltError::Io(format!(
             "{} already exists",
-            manifest_path.display()
+            existing.display()
         )));
     }
+    let manifest_path = directory.join(PREFERRED_MANIFEST_FILE);
     let source_path = directory.join("src").join("main.gold");
     if source_path.exists() {
         return Err(MeltError::Io(format!(
@@ -1141,8 +1148,9 @@ pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), Mel
             "`{name}` is a built-in Gold package; import it directly without `melt add`"
         )));
     }
-    let manifest_path = find_manifest(None)
-        .ok_or_else(|| MeltError::Io(format!("no {MANIFEST_FILE} found; run `melt init` first")))?;
+    let manifest_path = find_manifest(None).ok_or_else(|| {
+        MeltError::Io("no melt.toml or Gold.toml found; run `melt init` first".to_owned())
+    })?;
     let absolute_dependency = if dependency_path.is_absolute() {
         dependency_path.to_path_buf()
     } else {
@@ -1189,10 +1197,16 @@ pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), Mel
 
 /// The `package.version` declared by the package rooted at `root`.
 pub fn package_version(root: &Path) -> Result<String, MeltError> {
-    Ok(read_manifest(&root.join(MANIFEST_FILE))?.version)
+    let manifest_path = manifest_in_dir(root).ok_or_else(|| {
+        MeltError::Io(format!(
+            "package manifest not found (expected melt.toml or Gold.toml) in {}",
+            root.display()
+        ))
+    })?;
+    Ok(read_manifest(&manifest_path)?.version)
 }
 
-/// Record a registry version dependency in the nearest Gold.toml, e.g.
+/// Record a registry version dependency in the nearest manifest, e.g.
 /// `window = { version = "0.1.0" }`, resolved from `forge_package/window`.
 pub fn add_version_dependency(name: &str, version: &str) -> Result<(), MeltError> {
     if !valid_identifier(name) {
@@ -1200,8 +1214,9 @@ pub fn add_version_dependency(name: &str, version: &str) -> Result<(), MeltError
             "`{name}` is not a valid Gold package name; use letters, digits, and underscores"
         )));
     }
-    let manifest_path = find_manifest(None)
-        .ok_or_else(|| MeltError::Io(format!("no {MANIFEST_FILE} found; run `melt init` first")))?;
+    let manifest_path = find_manifest(None).ok_or_else(|| {
+        MeltError::Io("no melt.toml or Gold.toml found; run `melt init` first".to_owned())
+    })?;
     let text = fs::read_to_string(&manifest_path)?;
     let mut value: toml::Value = text.parse().map_err(|error| {
         MeltError::Io(format!(
@@ -1230,11 +1245,12 @@ pub fn add_version_dependency(name: &str, version: &str) -> Result<(), MeltError
     Ok(())
 }
 
-/// Remove a path dependency from the nearest Gold.toml. The dependency's
+/// Remove a path dependency from the nearest manifest. The dependency's
 /// files are left in place; only the manifest entry is dropped.
 pub fn remove_path_dependency(name: &str) -> Result<(), MeltError> {
-    let manifest_path = find_manifest(None)
-        .ok_or_else(|| MeltError::Io(format!("no {MANIFEST_FILE} found; run `melt init` first")))?;
+    let manifest_path = find_manifest(None).ok_or_else(|| {
+        MeltError::Io("no melt.toml or Gold.toml found; run `melt init` first".to_owned())
+    })?;
     let text = fs::read_to_string(&manifest_path)?;
     let mut value: toml::Value = text.parse().map_err(|error| {
         MeltError::Io(format!(

@@ -1,0 +1,90 @@
+import file
+import term
+import text
+
+# File-backed todo list: items live in todo.txt in the current folder.
+# A missing file simply means an empty list. The file package reads and
+# writes whole line arrays; because Gold arrays have a fixed size, the
+# working list uses a capacity buffer plus a count, and saving copies
+# out an exact-size array first. Typing quit (or reaching end of input)
+# exits; empty input never adds a blank item.
+
+def save_todo(items: [str], count: i64):
+    saved: [str] = new_str(count)
+    index: i64 = 0
+    while index < count:
+        saved[index] = clone(items[index])
+        index = index + 1
+    if file.write_lines("todo.txt", saved):
+        term.say("Saved " + to_str(count) + " item(s) to todo.txt.")
+    else:
+        term.say("Warning: could not save todo.txt.")
+
+def main():
+    capacity: i64 = 1024
+    items: [str] = new_str(capacity)
+    loaded: [str] = file.read_lines("todo.txt")
+    count: i64 = len(loaded)
+    if count > capacity:
+        count = capacity
+    load_index: i64 = 0
+    while load_index < count:
+        items[load_index] = clone(loaded[load_index])
+        load_index = load_index + 1
+    term.say("Todo list - commands: add, list, done, quit")
+    while true:
+        term.say("Command:")
+        raw_command: str = input()
+        if len(raw_command) == 0:
+            term.say("End of input - quitting.")
+            save_todo(items, count)
+            return
+        command: str = text.lower(text.trim(raw_command))
+        if command == "quit" or command == "q":
+            term.say("Goodbye!")
+            return
+        elif command == "list":
+            if count == 0:
+                term.say("The list is empty.")
+            else:
+                list_index: i64 = 0
+                while list_index < count:
+                    term.say(to_str(list_index + 1) + ". " + items[list_index])
+                    list_index = list_index + 1
+        elif command == "add":
+            term.say("Item text:")
+            item_text: str = input()
+            if len(item_text) == 0:
+                term.say("Empty item - cancelled.")
+            elif count >= capacity:
+                term.say("The list is full.")
+            else:
+                trimmed_item: str = text.trim(item_text)
+                if len(trimmed_item) == 0:
+                    term.say("Empty item - cancelled.")
+                else:
+                    items[count] = trimmed_item
+                    count = count + 1
+                    term.say("Added item " + to_str(count) + ".")
+                    save_todo(items, count)
+        elif command == "done":
+            term.say("Item number to remove:")
+            raw_number: str = input()
+            if len(raw_number) == 0:
+                term.say("Cancelled.")
+            else:
+                number_text: str = text.trim(raw_number)
+                number: i64 = text.to_int(number_text)
+                if number >= 1 and number <= count:
+                    remove_at: i64 = number - 1
+                    shift: i64 = remove_at
+                    while shift < count - 1:
+                        items[shift] = clone(items[shift + 1])
+                        shift = shift + 1
+                    count = count - 1
+                    term.say("Removed item " + to_str(number) + ".")
+                    save_todo(items, count)
+                else:
+                    term.say("No such item number.")
+        else:
+            term.say("Unknown command - try add, list, done or quit.")

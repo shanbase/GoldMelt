@@ -1,0 +1,100 @@
+import math
+import text
+
+# CSV statistics: parse an embedded CSV document of numbers by scanning
+# bytes - chr(10) ends a line, a comma ends a field - convert each field
+# with text.to_int (whole numbers) or a small decimal parser below, then
+# report count/min/max/mean/median/variance/stddev. The variance is the
+# population variance (divide by n), matching math.variance_f64.
+
+def parse_decimal(text_value: str) -> f64:
+    negative: bool = false
+    start: i64 = 0
+    if len(text_value) > 0:
+        if text_value[0] == 45:
+            negative = true
+            start = 1
+    whole: f64 = 0.0
+    fraction: f64 = 0.0
+    divisor: f64 = 1.0
+    after_point: bool = false
+    index: i64 = start
+    while index < len(text_value):
+        code: i64 = text_value[index]
+        if code == 46:
+            after_point = true
+        elif after_point:
+            divisor = divisor * 10.0
+            fraction = fraction * 10.0 + to_f64(code - 48)
+        elif code >= 48 and code <= 57:
+            whole = whole * 10.0 + to_f64(code - 48)
+        index = index + 1
+    magnitude: f64 = whole + fraction / divisor
+    if negative:
+        return -magnitude
+    return magnitude
+
+def parse_number(field: str) -> f64:
+    if text.contains(field, "."):
+        return parse_decimal(field)
+    return to_f64(text.to_int(field))
+
+def parse_csv(data: str, values: [f64]) -> i64:
+    count: i64 = 0
+    line_start: i64 = 0
+    newline: i64 = 10
+    comma: i64 = 44
+    total: i64 = len(data)
+    index: i64 = 0
+    while index <= total:
+        at_end: bool = index == total
+        line_done: bool = at_end
+        if not at_end:
+            if data[index] == newline:
+                line_done = true
+        if line_done:
+            if index > line_start:
+                field_start: i64 = line_start
+                scan: i64 = line_start
+                while scan <= index:
+                    field_done: bool = scan == index
+                    if not field_done:
+                        if data[scan] == comma:
+                            field_done = true
+                    if field_done:
+                        field: str = substr(data, field_start, scan - field_start)
+                        if len(field) > 0:
+                            if count < len(values):
+                                values[count] = parse_number(field)
+                                count = count + 1
+                        field_start = scan + 1
+                    scan = scan + 1
+            line_start = index + 1
+        index = index + 1
+    return count
+
+def main():
+    data: str = "12.5,40,3\n-4.5,22,9\n18,7.25,15\n9.5,31,2\n27,13.75,11\n6,48.5,20\n"
+    values: [f64] = new_f64(64)
+    count: i64 = parse_csv(data, values)
+    exact: [f64] = new_f64(count)
+    copy_index: i64 = 0
+    while copy_index < count:
+        exact[copy_index] = values[copy_index]
+        copy_index = copy_index + 1
+    smallest: f64 = exact[0]
+    largest: f64 = exact[0]
+    scan_all: i64 = 0
+    while scan_all < count:
+        if exact[scan_all] < smallest:
+            smallest = exact[scan_all]
+        if exact[scan_all] > largest:
+            largest = exact[scan_all]
+        scan_all = scan_all + 1
+    print("values: " + to_str(count))
+    print("min: " + to_str(smallest))
+    print("max: " + to_str(largest))
+    print("mean: " + to_str(math.mean_f64(exact)))
+    print("median: " + to_str(math.median_f64(exact)))
+    print("variance: " + to_str(math.variance_f64(exact)))
+    print("stddev: " + to_str(math.stddev_f64(exact)))

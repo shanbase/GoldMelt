@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+- Added `melt.toml` as the preferred project manifest (name, version, entry point, and dependencies in one place): `melt init` creates it, and discovery accepts it alongside legacy `Gold.toml` (`melt.toml` wins when both exist). Plain `melt build` in a project needs no source argument, while `melt build file.gold` keeps working.
+- Build logging now speaks in Melt's own voice on stderr: a `[melt] <name> <version>` header, `gathering`/`compiling`/`checked`/`linking` phase lines, and `done in <seconds>s`. `-v` adds `[melt:debug]` phase timings (load/check/codegen/link), Clang version, and artifact paths; `-q` stays silent.
+- Package additions (new package names only; legacy `g*` sets unchanged): `file.exists/count_lines/append_text`, `time.now_millis/elapsed_since`, `term.blank_lines/clear_screen`, `text.count_substr/replace_all/repeat`, `math.median_f64/variance_f64/stddev_f64/clamp_f64/gcd_i64/sign_i64`, `json.has/get_raw`, `nn.activation_name`.
+
 ## 0.4.3
 
 - Added `melt lsp`, a stdio Language Server (completion, hover, definition, signature help, document symbols, diagnostics), and switched the VS Code extension to a `vscode-languageclient` client that launches it.

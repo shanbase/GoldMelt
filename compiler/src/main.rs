@@ -29,7 +29,7 @@ struct Cli {
 enum Commands {
     /// Compile a Gold source file or project to a native executable.
     Build {
-        /// Gold source file; defaults to package.entry in Gold.toml.
+        /// Gold source file; defaults to package.entry in the project manifest (melt.toml or Gold.toml).
         source: Option<PathBuf>,
         #[arg(long)]
         release: bool,
@@ -44,7 +44,7 @@ enum Commands {
     },
     /// Check a Gold source file or project without producing an executable.
     Check {
-        /// Gold source file; defaults to package.entry in Gold.toml.
+        /// Gold source file; defaults to package.entry in the project manifest (melt.toml or Gold.toml).
         source: Option<PathBuf>,
     },
     /// Compile and run Gold source, or run an existing native executable.
@@ -59,17 +59,20 @@ enum Commands {
         /// Show detailed compilation stages, tool versions, and artifacts.
         #[arg(short, long)]
         verbose: bool,
+        /// Arguments to pass to the program, after `--` (e.g. `melt run app.gold -- --flag value`).
+        #[arg(last = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Create a Gold project or package in a directory.
     Init {
         /// Directory to initialize; defaults to the current directory.
         path: Option<PathBuf>,
     },
-    /// Add a local Gold package dependency to Gold.toml.
+    /// Add a local Gold package dependency to the project manifest.
     Add {
         /// Import name when --path is used, or a local package directory.
         package: String,
-        /// Local package directory containing Gold.toml and its source.
+        /// Local package directory containing melt.toml or Gold.toml and its source.
         #[arg(long)]
         path: Option<PathBuf>,
         /// Import name to use for a local package (defaults to its manifest name).
@@ -92,7 +95,12 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
-            ExitCode::FAILURE
+            match &error {
+                diagnostics::MeltError::Child(code) if *code > 0 => {
+                    ExitCode::from(u8::try_from(*code).unwrap_or(1))
+                }
+                _ => ExitCode::FAILURE,
+            }
         }
     }
 }
@@ -124,6 +132,7 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             release,
             quiet,
             verbose,
+            args,
         }) => {
             let source = match source {
                 Some(path) => path,
@@ -131,16 +140,22 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             };
             if is_gold_source(&source) {
                 let result = compile(&source, None, release, quiet, verbose)?;
-                run_executable(&result)?;
+                if !quiet {
+                    eprintln!("[melt] running {}", result.display());
+                }
+                run_executable(&result, &args)?;
             } else {
-                run_executable(&source)?;
+                if !quiet {
+                    eprintln!("[melt] running {}", source.display());
+                }
+                run_executable(&source, &args)?;
             }
         }
         Some(Commands::Init { path }) => {
             let path = path.unwrap_or(std::env::current_dir()?);
             project::init_project(&path)?;
-            println!("Initialized Gold project in {}", path.display());
-            println!("Next: melt run");
+            println!("[melt] initialized Gold project in {}", path.display());
+            println!("[melt] next: melt run");
         }
         Some(Commands::Add {
             package,
@@ -164,7 +179,10 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
                 }
             };
             project::add_path_dependency(&name, &path)?;
-            println!("Added Gold dependency `{name}` from {}", path.display());
+            println!(
+                "[melt] added Gold dependency `{name}` from {}",
+                path.display()
+            );
         }
         Some(Commands::Clean) => {
             let start = std::env::current_dir()?;
@@ -176,7 +194,7 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             if directory.exists() {
                 fs::remove_dir_all(directory)?;
             }
-            println!("Cleaned .melt/build");
+            println!("[melt] cleaned .melt/build");
         }
         Some(Commands::Lsp) => melt::lsp::run().map_err(diagnostics::MeltError::Io)?,
         None => Cli::command()
@@ -220,21 +238,37 @@ fn compile(
     verbose: bool,
 ) -> Result<PathBuf, diagnostics::MeltError> {
     let build_started = Instant::now();
-    let loaded = project::load_program(source_path)?;
+    let (project_name, project_version) = project_identity(source_path);
     if !quiet {
-        for module in &loaded.modules {
-            eprintln!("   Compiling {module}");
+        match &project_version {
+            Some(version) => eprintln!("[melt] {project_name} {version}"),
+            None => eprintln!("[melt] {project_name}"),
         }
     }
+    let load_started = Instant::now();
+    let loaded = project::load_program(source_path)?;
+    let load_elapsed = load_started.elapsed();
+    if !quiet {
+        eprintln!("[melt] gathering {} source file(s)", loaded.sources.len());
+        for module in &loaded.modules {
+            eprintln!("[melt] compiling {module}");
+        }
+    }
+    let check_started = Instant::now();
     semantic::check(&loaded.program)
         .map_err(|error| project::render_diagnostic(&loaded.sources, error))?;
-    if verbose && !quiet {
+    let check_elapsed = check_started.elapsed();
+    if !quiet {
         eprintln!(
-            "    {} source file(s), {} function(s) checked",
-            loaded.sources.len(),
+            "[melt] checked {} function(s)",
             loaded.program.functions.len()
         );
     }
+    if verbose && !quiet {
+        eprintln!("[melt:debug] load: {:.3} s", load_elapsed.as_secs_f64());
+        eprintln!("[melt:debug] check: {:.3} s", check_elapsed.as_secs_f64());
+    }
+    let codegen_started = Instant::now();
     let ir = codegen::emit(&loaded.program)
         .map_err(|error| project::render_diagnostic(&loaded.sources, error))?;
     let build_dir = build_dir_for(source_path);
@@ -250,15 +284,23 @@ fn compile(
     fs::write(&platform_path, PLATFORM_RUNTIME)?;
     let gui_path = build_dir.join(format!("{}.gui.c", stem.to_string_lossy()));
     fs::write(&gui_path, GUI_RUNTIME)?;
+    if verbose && !quiet {
+        eprintln!(
+            "[melt:debug] codegen: {:.3} s",
+            codegen_started.elapsed().as_secs_f64()
+        );
+        eprintln!("[melt:debug] LLVM IR: {}", ir_path.display());
+    }
 
     // Native (Rust) packages: compile each to a static library that the
     // linker resolves `{package}__{function}` symbols against.
+    let link_started = Instant::now();
     let mut native_libs = Vec::new();
     for unit in &loaded.native_units {
         let library = toolchain::build_native_unit(unit, &build_dir, release)
             .map_err(diagnostics::MeltError::Backend)?;
         if verbose && !quiet {
-            eprintln!("      {} -> {}", unit.lib_name, library.display());
+            eprintln!("[melt:debug] {} -> {}", unit.lib_name, library.display());
         }
         native_libs.push(library);
     }
@@ -291,7 +333,10 @@ fn compile(
         .filter(|version| !version.is_empty())
         .unwrap_or_else(|| clang.display().to_string());
     if verbose && !quiet {
-        eprintln!("      {clang_version}");
+        eprintln!("[melt:debug] clang: {clang_version}");
+    }
+    if !quiet {
+        eprintln!("[melt] linking {}", executable.display());
     }
     let mut command = Command::new(&clang);
     command
@@ -358,17 +403,42 @@ fn compile(
             }
         }
     }
+    if verbose && !quiet {
+        eprintln!(
+            "[melt:debug] link: {:.3} s",
+            link_started.elapsed().as_secs_f64()
+        );
+    }
     if !quiet {
         eprintln!(
-            "    Finished in {:.2}s",
+            "[melt] done in {:.3}s",
             build_started.elapsed().as_secs_f64()
         );
         if verbose {
-            eprintln!("      executable: {}", executable.display());
-            eprintln!("      LLVM IR:    {}", ir_path.display());
+            eprintln!("[melt:debug] executable: {}", executable.display());
         }
     }
     Ok(executable)
+}
+
+/// Display identity for build logging: the manifest's `name`/`version` when
+/// the source belongs to a project, otherwise the source file stem.
+fn project_identity(source_path: &Path) -> (String, Option<String>) {
+    let start = source_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if let Some(manifest_path) = project::find_manifest(Some(start))
+        && let Ok(manifest) = project::read_manifest(&manifest_path)
+    {
+        return (manifest.name, Some(manifest.version));
+    }
+    let stem = source_path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or_else(|| "main".to_owned());
+    (stem, None)
 }
 
 /// Build artifacts live in `<project>/.melt/build` when the source belongs
@@ -385,8 +455,8 @@ fn build_dir_for(source_path: &Path) -> PathBuf {
     Path::new(".melt").join("build")
 }
 
-fn run_executable(path: &Path) -> Result<(), diagnostics::MeltError> {
-    let status = Command::new(path).status().map_err(|error| {
+fn run_executable(path: &Path, args: &[String]) -> Result<(), diagnostics::MeltError> {
+    let status = Command::new(path).args(args).status().map_err(|error| {
         diagnostics::MeltError::Io(format!("could not run {}: {error}", path.display()))
     })?;
     if !status.success() {

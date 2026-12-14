@@ -1,6 +1,6 @@
 [package]
 name = "json"
-version = "0.3.0"
+version = "0.4.0"
 
 [native]
 language = "rust"
@@ -87,5 +87,17 @@ names = ["json"]
 [[native.function]]
 name = "object_text"
 params = ["[str]", "[str]"]
+returns = "str"
+names = ["json"]
+
+[[native.function]]
+name = "has"
+params = ["str", "str"]
+returns = "bool"
+names = ["json"]
+
+[[native.function]]
+name = "get_raw"
+params = ["str", "str"]
 returns = "str"
 names = ["json"]

@@ -175,6 +175,66 @@ fn split_words_impl(text: *const c_char) -> *mut u8 {
     split_impl(text)
 }
 
+fn count_substr_impl(haystack: *const c_char, needle: *const c_char) -> i64 {
+    unsafe {
+        let h = cbytes(haystack).to_vec();
+        let n = cbytes(needle).to_vec();
+        if n.is_empty() || n.len() > h.len() {
+            return 0;
+        }
+        let mut count: i64 = 0;
+        let mut i = 0usize;
+        while i + n.len() <= h.len() {
+            if &h[i..i + n.len()] == n.as_slice() {
+                count += 1;
+                i += n.len();
+            } else {
+                i += 1;
+            }
+        }
+        count
+    }
+}
+
+fn replace_all_impl(text: *const c_char, from_text: *const c_char, to_text: *const c_char) -> *mut c_char {
+    unsafe {
+        let src = cbytes(text).to_vec();
+        let from_b = cbytes(from_text).to_vec();
+        let to_b = cbytes(to_text).to_vec();
+        if from_b.is_empty() {
+            return gold_bytes(&src);
+        }
+        let mut out: Vec<u8> = Vec::new();
+        let mut i = 0usize;
+        while i < src.len() {
+            if i + from_b.len() <= src.len() && &src[i..i + from_b.len()] == from_b.as_slice() {
+                out.extend_from_slice(&to_b);
+                i += from_b.len();
+            } else {
+                out.push(src[i]);
+                i += 1;
+            }
+        }
+        gold_bytes(&out)
+    }
+}
+
+fn repeat_impl(text: *const c_char, count: i64) -> *mut c_char {
+    unsafe {
+        if count <= 0 {
+            return gold_bytes(b"");
+        }
+        let bytes = cbytes(text).to_vec();
+        let mut out: Vec<u8> = Vec::new();
+        let mut i = 0i64;
+        while i < count {
+            out.extend_from_slice(&bytes);
+            i += 1;
+        }
+        gold_bytes(&out)
+    }
+}
+
 fn to_int_impl(text: *const c_char) -> i64 {
     unsafe {
         let bytes = cbytes(text);
@@ -575,4 +635,7 @@ export! {
     text__collect_vocab = collect_vocab_impl (lines: *mut u8, n: i64, vocab: *mut u8) -> i64;
     text__train_counts = train_counts_impl (lines: *mut u8, n: i64, vocab: *mut u8, count: i64) -> *mut u8;
     text__generate = generate_impl (counts: *mut u8, vocab: *mut u8, count: i64, start: i64, steps: i64) -> *mut c_char;
+    text__count_substr = count_substr_impl (haystack: *const c_char, needle: *const c_char) -> i64;
+    text__replace_all = replace_all_impl (text: *const c_char, from_text: *const c_char, to_text: *const c_char) -> *mut c_char;
+    text__repeat = repeat_impl (text: *const c_char, count: i64) -> *mut c_char;
 }

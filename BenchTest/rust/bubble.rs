@@ -1,11 +1,14 @@
 use std::time::Instant;
 
+// Bubble sort of 5000 reverse-sorted values (5000 down to 1), the
+// worst case for adjacent-swap sorting. Building the input happens
+// before the timer on both sides; only the sort is timed. The
+// checksum is the position-weighted sum after sorting, which also
+// verifies the resulting order. Mirrors BenchTest/gold/bubble.gold.
+
 fn main() {
-    // Reverse-sorted input: 5000 down to 1 (worst case for bubble sort).
     let mut values: Vec<i64> = (1..=5000).rev().collect();
     let n = values.len() as i64;
-
-    println!("Sorting...");
 
     let start = Instant::now();
 
@@ -26,21 +29,9 @@ fn main() {
 
     let elapsed = start.elapsed().as_secs_f64();
 
-    let mut sorted = true;
-    let mut k = 1;
-    while k < n {
-        if values[(k - 1) as usize] > values[k as usize] {
-            sorted = false;
-        }
-        k += 1;
+    let mut checksum: i64 = 0;
+    for (k, &value) in values.iter().enumerate() {
+        checksum += (k as i64 + 1) * value;
     }
-
-    println!("Finished sorting:");
-    println!("{}", n);
-    println!("{}", values[0]);
-    println!("{}", values[(n - 1) as usize]);
-    println!("Sorted correctly:");
-    println!("{}", sorted);
-    println!("Elapsed seconds:");
-    println!("{}", elapsed);
+    println!("bubble checksum={} elapsed={:.6}", checksum, elapsed);
 }

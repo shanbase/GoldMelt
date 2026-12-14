@@ -1,51 +1,67 @@
 # Gold for Visual Studio Code
 
-Gold's VS Code extension provides syntax highlighting and local IntelliSense for `.gold` and legacy `.gld` files. It starts the compiler's Language Server Protocol service (`melt lsp`) on this computer over stdio. It has no network requirement at runtime and sends no source code away from the user's computer.
+Syntax highlighting and a local language server for `.gold` and legacy
+`.gld` files. The extension starts Melt's built-in LSP server (`melt lsp`)
+on your machine over stdio — no network, no telemetry, source never leaves
+the computer.
 
 ## Features
 
-- Syntax highlighting, indentation, bracket matching, and `#` comments.
-- Compiler-backed completion for Gold keywords, primitive types, builtins, and functions in the current project.
-- Hover information for builtins and project function signatures.
-- Go to Definition for functions across the current project and its loaded dependencies.
-- Outline entries for parsed functions.
-- Live parsing and semantic diagnostics from Melt; the extension also checks the project with `melt check` so imported packages and unsaved editor contents are checked.
-- Compiler diagnostics from `melt check`, including unsaved editor contents and package source locations.
+- Syntax highlighting, indentation, bracket matching, `#` comments.
+- **Completions** for keywords, types, builtins, and project/imported
+  functions (triggered by `.`, `(`, `:`).
+- **Hover** signatures for builtins and project functions.
+- **Signature help** while typing a call.
+- **Go to Definition** for functions in the current project and its loaded
+  dependencies.
+- **Document symbols** (function outline).
+- **Diagnostics twice over:** the LSP reports parse/semantic errors for
+  standalone documents, and the extension additionally runs `melt check`
+  on the edited file (debounced) so imports, packages, and unsaved
+  contents are checked with the compiler's own diagnostics.
 
-The extension launches the installed Melt executable and communicates with it through the standard LSP over local stdin/stdout. No remote service or telemetry is involved.
+## Settings
 
-## Install the VSIX
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `gold.meltPath` | `melt` | Path to the Melt executable (the LSP and `melt check` both use it) |
+| `gold.userSpace` | blank | Per-user Forge store root, passed to Melt as `MELT_USERSPACE`; blank uses the env var or `~/.gold` |
+| `gold.diagnosticsOnType` | `true` | Run `melt check` after edits (off = on save only) |
+| `gold.diagnosticDelay` | `450` ms | Debounce before checking (100–3000) |
 
-Install `gold-language-0.4.2.vsix` from the project release, or build it from this directory with Node.js installed:
+Commands: **Gold: Check File** (check now) and **Gold: Restart
+IntelliSense** (refresh the workspace index).
+
+## Install
+
+Use the VSIX from the [GoldMelt releases](https://github.com/shanbase/GoldMelt/releases)
+(`gold-language-<version>.vsix`), or build it here:
 
 ```powershell
 npm ci
 npx --yes @vscode/vsce package
-code --install-extension .\gold-language-0.4.2.vsix
+code --install-extension .\gold-language-<version>.vsix
 ```
 
-Build Melt from the repository root and make `melt` available on `PATH`. If Melt is installed elsewhere, set **Gold: Melt Path** (`gold.meltPath`) to its executable path in VS Code settings. For example:
-
-```json
-{
-  "gold.meltPath": "C:\\Tools\\Gold\\melt.exe"
-}
-```
-
-The extension checks the edited file with Melt after a short pause. Use **Gold: Check File** from the Command Palette to check immediately. Set `gold.diagnosticsOnType` to `false` to check on save only. **Gold: Restart IntelliSense** refreshes the workspace symbol index.
-
-Forge's shared user packages are indexed automatically from `~/.gold/forge_package` (`%USERPROFILE%\.gold\forge_package` on Windows). Set `gold.userSpace` to a different store root, or leave it blank to use `MELT_USERSPACE` / the default.
+Melt must be buildable/runnable: install GoldMelt (see
+[docs/windows-install.md](../docs/windows-install.md)) or set
+`gold.meltPath` to a `melt.exe` you built from the repo.
 
 ## Development
-
-Load this extension directly while working on it:
 
 ```powershell
 code --new-window "--extensionDevelopmentPath=$PWD\vscode-gold" .
 ```
 
-Open a Gold file in the Extension Development Host. The client is in `extension.js`; the Rust LSP implementation is in `compiler/src/lsp.rs`. Grammar and editor behavior are in `syntaxes/gold.tmLanguage.json` and `language-configuration.json`.
+The client is `extension.js` (vscode-languageclient launching
+`<meltPath> lsp` with `shell: false`); the server is `compiler/src/lsp.rs`.
+Grammar lives in `syntaxes/gold.tmLanguage.json`, editor behavior in
+`language-configuration.json`.
 
 ## Support boundaries
 
-The LSP uses the compiler's existing frontend. Full project checks still run through `melt check`, which resolves project imports and reports dependency source locations. The LSP currently offers project-aware definition and completion, hover, signature help, and document function symbols. Cross-file references, rename, code actions, and semantic tokens are future work.
+The LSP reuses Melt's frontend for single documents; full-project
+correctness (imports, dependencies, cross-file locations) comes from the
+extension's `melt check` runs. Not yet supported: rename, code actions,
+semantic tokens, and cross-file references — go-to-definition and
+completion are project-aware, the rest is future work.

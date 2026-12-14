@@ -1,0 +1,55 @@
+import text
+
+# Word frequency report: split a paragraph into words, count how often
+# each distinct word appears using two parallel arrays (words and
+# counts), then sort by count, highest first, with a simple selection
+# sort. Ties keep first-appearance order, so the output is stable.
+
+def main():
+    paragraph: str = "the gold compiler reads gold source and writes native code the gold linker joins the code into one program and the program runs on the machine while the programmer reads the gold output and the machine prints results for the programmer"
+    words: [str] = text.split_words(paragraph)
+    total: i64 = len(words)
+    unique_words: [str] = new_str(total)
+    unique_counts: [i64] = new_i64(total)
+    unique: i64 = 0
+    index: i64 = 0
+    while index < total:
+        current: str = words[index]
+        found_at: i64 = -1
+        scan: i64 = 0
+        while scan < unique:
+            if unique_words[scan] == current:
+                found_at = scan
+            scan = scan + 1
+        if found_at >= 0:
+            unique_counts[found_at] = unique_counts[found_at] + 1
+        else:
+            unique_words[unique] = clone(current)
+            unique_counts[unique] = 1
+            unique = unique + 1
+        index = index + 1
+
+    # Selection sort: repeatedly move the most frequent remaining word
+    # to the front of the not-yet-sorted tail.
+    pick: i64 = 0
+    while pick < unique:
+        best: i64 = pick
+        seek: i64 = pick + 1
+        while seek < unique:
+            if unique_counts[seek] > unique_counts[best]:
+                best = seek
+            seek = seek + 1
+        if best != pick:
+            tmp_word: str = unique_words[pick]
+            tmp_count: i64 = unique_counts[pick]
+            unique_words[pick] = unique_words[best]
+            unique_counts[pick] = unique_counts[best]
+            unique_words[best] = tmp_word
+            unique_counts[best] = tmp_count
+        pick = pick + 1
+
+    print("words: " + to_str(total) + " unique: " + to_str(unique))
+    rank: i64 = 0
+    while rank < unique:
+        print(unique_words[rank] + ": " + to_str(unique_counts[rank]))
+        rank = rank + 1

@@ -116,6 +116,26 @@ fn joined_lines(lines: *const u8) -> CString {
     }
 }
 
+fn exists_impl(path: *const c_char) -> i64 {
+    unsafe {
+        let text = String::from_utf8_lossy(cbytes(path)).into_owned();
+        std::path::Path::new(&text).exists() as i64
+    }
+}
+
+fn count_lines_impl(path: *const c_char) -> i64 {
+    unsafe {
+        let lines = read_lines_impl(path);
+        let count = arr_len(lines) as i64;
+        __gold_drop(lines, 5);
+        count
+    }
+}
+
+fn append_text_impl(path: *const c_char, content: *const c_char) -> i64 {
+    unsafe { __gold_append_file(path, content) }
+}
+
 fn write_lines_impl(path: *const c_char, lines: *mut u8) -> i64 {
     unsafe {
         let text = joined_lines(lines);
@@ -143,6 +163,9 @@ export! {
     file__read_lines = read_lines_impl (path: *const c_char) -> *mut u8;
     file__write_lines = write_lines_impl (path: *const c_char, lines: *mut u8) -> i64;
     file__append_lines = append_lines_impl (path: *const c_char, lines: *mut u8) -> i64;
+    file__exists = exists_impl (path: *const c_char) -> i64;
+    file__count_lines = count_lines_impl (path: *const c_char) -> i64;
+    file__append_text = append_text_impl (path: *const c_char, content: *const c_char) -> i64;
     gfile__read_lines = read_lines_impl (path: *const c_char) -> *mut u8;
     gfile__write_lines = write_lines_impl (path: *const c_char, lines: *mut u8) -> i64;
     gfile__append_lines = append_lines_impl (path: *const c_char, lines: *mut u8) -> i64;

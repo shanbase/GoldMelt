@@ -1,5 +1,11 @@
 # Gold and Melt implementation plan
 
+## 0.4.4 release
+
+- Project builds from the manifest alone: `melt.toml` is the preferred manifest (`melt init` creates it, `Gold.toml` still accepted), so plain `melt build` needs no source argument; explicit `melt build file.gold` keeps working for ad-hoc files.
+- Melt-voice build logging (`[melt]` gathering/compiling/checked/linking/done phase lines, `[melt:debug]` timings under `-v`).
+- Additive package improvements across file/time/term/text/math/json/nn (new names only).
+
 ## 0.4.3 release
 
 - Ship `melt lsp` and the languageclient-based VS Code extension.

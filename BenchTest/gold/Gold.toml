@@ -1,7 +1,0 @@
-[package]
-name = "json-benchmark"
-version = "0.1.0"
-entry = "json_bench.gold"
-
-[dependencies]
-json = { path = "../../packages/json" }

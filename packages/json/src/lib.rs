@@ -644,6 +644,25 @@ pub extern "C" fn json__array_text(items_p: *mut u8) -> *mut c_char {
     unsafe { ret(&out) }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn json__has(text_p: *const c_char, path_p: *const c_char) -> i64 {
+    let (text, path) = (unsafe { arg(text_p) }, unsafe { arg(path_p) });
+    match parse(&text) {
+        Ok(v) => i64::from(lookup(&v, &path).is_some()),
+        Err(()) => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn json__get_raw(text_p: *const c_char, path_p: *const c_char) -> *mut c_char {
+    let (text, path) = (unsafe { arg(text_p) }, unsafe { arg(path_p) });
+    let out = match parse(&text).ok().and_then(|v| lookup(&v, &path).cloned()) {
+        Some(v) => serialize(&v, false),
+        None => String::new(),
+    };
+    unsafe { ret(&out) }
+}
+
 /// Build a JSON object text from keys and raw JSON value texts; "" if the
 /// lengths differ or any value is invalid JSON.
 #[unsafe(no_mangle)]

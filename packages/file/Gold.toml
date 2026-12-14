@@ -1,6 +1,6 @@
 [package]
 name = "file"
-version = "0.1.0"
+version = "0.2.0"
 
 # Line-oriented file helpers. Implemented in Rust (src/lib.rs); `file` is the
 # new name, `gfile` remains as an alias.
@@ -26,3 +26,21 @@ name = "append_lines"
 params = ["str", "[str]"]
 returns = "bool"
 names = ["file", "gfile"]
+
+[[native.function]]
+name = "exists"
+params = ["str"]
+returns = "bool"
+names = ["file"]
+
+[[native.function]]
+name = "count_lines"
+params = ["str"]
+returns = "i64"
+names = ["file"]
+
+[[native.function]]
+name = "append_text"
+params = ["str", "str"]
+returns = "bool"
+names = ["file"]

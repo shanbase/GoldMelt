@@ -13,6 +13,7 @@ extern "C" {
     fn __gold_drop(value: *mut u8, kind: i64);
     fn __gold_rand_f64() -> f64;
     fn __gold_rand_seed(seed: i64);
+    fn __gold_str_alloc(size: i64) -> *mut std::ffi::c_char;
 }
 
 #[inline]
@@ -178,6 +179,23 @@ fn init_weights_impl(w: *mut u8, in_dim: i64) {
     }
 }
 
+fn activation_name_impl(code: i64) -> *mut std::ffi::c_char {
+    let text = match code {
+        0 => "linear",
+        1 => "tanh",
+        2 => "sigmoid",
+        3 => "relu",
+        _ => "unknown",
+    };
+    unsafe {
+        let bytes = text.as_bytes();
+        let ptr = __gold_str_alloc(bytes.len() as i64 + 1);
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
+        *ptr.add(bytes.len()) = 0;
+        ptr
+    }
+}
+
 macro_rules! export {
     ($($name:ident = $target:ident ($($p:ident: $t:ty),*) -> $r:ty;)*) => {$(
         #[no_mangle]
@@ -196,6 +214,7 @@ export! {
     nn__dense_backward = dense_backward_impl (dout: *mut u8, x: *mut u8, z: *mut u8, h: *mut u8, w: *mut u8, in_dim: i64, out_dim: i64, act: i64, gw: *mut u8, gb: *mut u8, dx: *mut u8) -> ();
     nn__sgd_step = sgd_step_impl (param: *mut u8, grad: *mut u8, lr: f64) -> ();
     nn__init_weights = init_weights_impl (w: *mut u8, in_dim: i64) -> ();
+    nn__activation_name = activation_name_impl (code: i64) -> *mut std::ffi::c_char;
     gnn__act_forward = act_forward_impl (code: i64, z: f64) -> f64;
     gnn__act_backward = act_backward_impl (code: i64, z: f64, y: f64) -> f64;
     gnn__zero_f64 = zero_f64_impl (values: *mut u8) -> ();

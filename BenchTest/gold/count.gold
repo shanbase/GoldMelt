@@ -1,12 +1,26 @@
 import time
 
-fn main():
+# Tight loop checksum: 1,000,000 iterations of a multiply-add-mix that
+# LLVM cannot constant-fold. The loop only accumulates the checksum
+# (it used to print every count, which measured terminal I/O instead
+# of compute). Only the loop is timed.
+
+def format_elapsed(elapsed: f64) -> str:
+    micros: i64 = to_i64(round(elapsed * 1000000.0))
+    if micros < 0:
+        micros = 0
+    whole: i64 = micros / 1000000
+    frac: i64 = micros % 1000000
+    frac_text: str = to_str(frac)
+    while len(frac_text) < 6:
+        frac_text = "0" + frac_text
+    return to_str(whole) + "." + frac_text
+
+def main():
     n: i64 = 1000000
     acc: i64 = 1
     start: f64 = time.now_seconds()
     for i in 0..n:
-        print(i + 1)
         acc = (acc * 1103515245 + i) % 2147483647
     elapsed: f64 = time.now_seconds() - start
-    print("Finished in " + to_str(elapsed) + " seconds")
-    print("checksum: " + to_str(acc))
+    print("count checksum=" + to_str(acc) + " elapsed=" + format_elapsed(elapsed))

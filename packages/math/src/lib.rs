@@ -349,6 +349,74 @@ fn shuffle_i64(values: *mut u8) {
 
 // --- garray ----------------------------------------------------------------
 
+fn median_f64_impl(values: *mut u8) -> f64 {
+    unsafe {
+        let n = arr_len(values);
+        if n == 0 {
+            return 0.0;
+        }
+        // Copy into a managed temp array and sort it in place; avoids using
+        // Rust Vec here (keeps this crate free of alloc instantiations that
+        // would duplicate symbols when linked alongside other packages).
+        let tmp = copy_f64(values);
+        let sorted = arr_f64(tmp);
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let result = if n % 2 == 1 {
+            sorted[n / 2]
+        } else {
+            (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+        };
+        __gold_drop(tmp, 3);
+        result
+    }
+}
+
+fn variance_f64_impl(values: *mut u8) -> f64 {
+    unsafe {
+        let v = arr_f64(values);
+        if v.is_empty() {
+            return 0.0;
+        }
+        let mean: f64 = v.iter().sum::<f64>() / v.len() as f64;
+        v.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / v.len() as f64
+    }
+}
+
+fn stddev_f64_impl(values: *mut u8) -> f64 {
+    variance_f64_impl(values).sqrt()
+}
+
+fn clamp_f64_impl(value: f64, lo: f64, hi: f64) -> f64 {
+    if value < lo {
+        lo
+    } else if value > hi {
+        hi
+    } else {
+        value
+    }
+}
+
+fn gcd_i64_impl(a: i64, b: i64) -> i64 {
+    let mut x = a.unsigned_abs() as u64;
+    let mut y = b.unsigned_abs() as u64;
+    while y != 0 {
+        let r = x % y;
+        x = y;
+        y = r;
+    }
+    x as i64
+}
+
+fn sign_i64_impl(x: i64) -> i64 {
+    if x > 0 {
+        1
+    } else if x < 0 {
+        -1
+    } else {
+        0
+    }
+}
+
 fn sum_i64(values: *mut u8) -> i64 {
     unsafe { arr_i64(values).iter().sum() }
 }
@@ -472,6 +540,13 @@ export! {
     math__add_f64 = add_f64 (left: *mut u8, right: *mut u8, result: *mut u8) -> ();
     math__scale_f64 = scale_f64 (values: *mut u8, factor: f64) -> ();
     math__max_of_i64 = max_i64_values (values: *mut u8) -> i64;
+    // math-only additions
+    math__median_f64 = median_f64_impl (values: *mut u8) -> f64;
+    math__variance_f64 = variance_f64_impl (values: *mut u8) -> f64;
+    math__stddev_f64 = stddev_f64_impl (values: *mut u8) -> f64;
+    math__clamp_f64 = clamp_f64_impl (value: f64, lo: f64, hi: f64) -> f64;
+    math__gcd_i64 = gcd_i64_impl (a: i64, b: i64) -> i64;
+    math__sign_i64 = sign_i64_impl (x: i64) -> i64;
 }
 
 // Legacy g* prefixes expose their original function sets.

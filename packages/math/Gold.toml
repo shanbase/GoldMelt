@@ -1,6 +1,6 @@
 [package]
 name = "math"
-version = "0.1.0"
+version = "0.2.0"
 
 # Math, statistics, vector, unit, tensor, RNG, and array helpers.
 # Implemented in Rust (src/lib.rs). Exported symbols are
@@ -329,5 +329,41 @@ names = ["garray"]
 [[native.function]]
 name = "max_of_i64"
 params = ["[i64]"]
+returns = "i64"
+names = ["math"]
+
+[[native.function]]
+name = "median_f64"
+params = ["[f64]"]
+returns = "f64"
+names = ["math"]
+
+[[native.function]]
+name = "variance_f64"
+params = ["[f64]"]
+returns = "f64"
+names = ["math"]
+
+[[native.function]]
+name = "stddev_f64"
+params = ["[f64]"]
+returns = "f64"
+names = ["math"]
+
+[[native.function]]
+name = "clamp_f64"
+params = ["f64", "f64", "f64"]
+returns = "f64"
+names = ["math"]
+
+[[native.function]]
+name = "gcd_i64"
+params = ["i64", "i64"]
+returns = "i64"
+names = ["math"]
+
+[[native.function]]
+name = "sign_i64"
+params = ["i64"]
 returns = "i64"
 names = ["math"]

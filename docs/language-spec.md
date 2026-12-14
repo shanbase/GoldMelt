@@ -1,100 +1,208 @@
 # Gold language reference
 
-This reference describes syntax accepted by Melt in this repository. The preferred file extension is `.gold`; `.gld` remains accepted for older source. Tabs are rejected for indentation. Indent with spaces consistently. Blank lines and `#` comments are ignored.
+This reference describes the syntax Melt accepts, as implemented in
+`compiler/src/{lexer,parser,semantic,codegen}.rs`. Source files use `.gold`
+(preferred) or `.gld` (legacy). Indentation is spaces only — a tab used for
+indentation is error E0001. Blank lines and `#` comments are ignored anywhere
+outside a string literal.
 
-## Files, imports, and functions
+## Files, imports, functions
 
-A source file can start with zero or more package imports, followed by function declarations. Imports have the form `import package_name` or `import package_name as alias`. Calls to package functions use `alias.function(arguments)`. Imports are top-level and must appear before the first function.
+A file is zero or more imports followed by one or more functions. There are
+no top-level statements, globals, or standalone blocks. Imports must come
+before the first function:
 
 ```gold
 import math
+import text as txt
 
 def main():
     print(math.abs_i64(-4))
 ```
 
-An imported function file may also import packages listed in its own `Gold.toml`. Sibling modules can be imported by name when they are named `name.gold` or `name/mod.gold`. All functions in an imported package are public; package privacy and selective imports are not implemented.
-
-Function syntax is `def name(parameter: type, ...) -> type:`. The `fn` spelling is also accepted. Omit the arrow and return type for `unit`. `main` must take no arguments and return `unit`. A value-returning function must return on every path. Calls may be recursive.
-
-## Types and variables
-
-The built-in types are `i64`, `f64`, `bool`, `str`, and `unit`, plus mutable arrays `[i64]`, `[f64]`, `[bool]`, and `[str]`. Integer literals are signed 64-bit values and may use `_` separators (`1_000_000`). Floating point literals use decimal notation and may add an exponent (`1.5e2`, `2e6`, `6.02e23`). There is no implicit conversion; call `to_f64(integer)` or `to_i64(float)` to convert explicitly. `to_i64` truncates toward zero. Local bindings are mutable and can be declared with `let name = value`, `let name: type = value`, or `name: type = value`. Assign to an existing variable with `name = value`.
-
-Bindings cannot shadow a name already visible in the current function scope. Variables declared in a branch or loop body are local to that block. A `for` loop variable is an `i64` and is local to its loop body.
-
-## Statements and loops
-
-- `return` returns from a unit function; `return expression` returns a value.
-- `print(expression)` writes a number, boolean, or string followed by a newline.
-- `if expression:` requires a `bool`; any number of `elif expression:` branches may follow, then an optional `else:` supplies the final branch.
-- Compound assignment `name op= value` and `values[index] op= value` (for `op` in `+`, `-`, `*`, `/`, `%`) work exactly like `name = name op value`; string `+=` concatenates like `+`. Note that in the indexed form the array and index expressions are evaluated twice.
-- `while expression:` repeats while its `bool` condition is true.
-- `break` exits the innermost `while` or `for` loop; `continue` skips to the next iteration. Both are only valid inside a loop body.
-- `for item in start..end:` iterates over integer values from `start` inclusive to `end` exclusive, increasing by one. Both bounds are evaluated once before the loop.
-- Array literals such as `[2, 4, 6]` infer their element type. Access elements with `values[index]`, update them with `values[index] = value`, and get the number of elements with `len(values)`. Arrays are zero-based and bounds-checked; an invalid index traps the native program. Dynamically sized arrays come from the `new_i64`, `new_f64`, `new_bool`, and `new_str` builtins, which take an `i64` element count; `[str]` arrays start with empty strings.
-- Strings support byte indexing (`text[i]` yields the byte as `i64`), `len(text)`, `substr(text, start, count)`, `chr(code)`, and `to_str(number)`.
-- `read_file(path)` returns a file's contents as a string (empty when unreadable); `write_file(path, content)` and `append_file(path, content)` return `bool` success. `rand_f64()`, `rand_i64(bound)`, and `rand_seed(value)` provide deterministic randomness.
-- A function call may be used as a statement.
-- `assert(condition)` requires a `bool` and traps the native program if it is false.
+`import name as alias` renames the package. Dotted import paths
+(`import a.b`) are not accepted (E0107). A sibling module — `name.gold` or
+`name/mod.gold` next to the importing file — can be imported by name with no
+manifest entry. All functions in an imported package are public; there is
+no privacy or selective import.
 
 ```gold
-def sum_to(limit: i64) -> i64:
-    total: i64 = 0
-    for value in 0..limit:
-        total = total + value
-    return total
+def add(a: i64, b: i64) -> i64:
+    return a + b
 ```
+
+- `def name(p: T, ...) -> T:` declares a function; the `fn` spelling is
+  accepted everywhere as a legacy equivalent. Omitting `-> T` means `unit`.
+- `main` must take no arguments and return `unit` (E0202). Duplicate
+  function names are E0200; a missing `main` in the merged program is E0201.
+  Packages may not define `main` (E0401).
+- A value-returning function must return on every path (E0204). An `if`
+  terminates only when both branches terminate; loops never terminate a
+  function. A statement after `return`/`break`/`continue` in the same block
+  is unreachable and rejected (E0205).
+- Blocks are `:` followed by an indented suite. Empty blocks (E0102) and
+  one-line suites are not accepted. There are no braces or semicolons.
+- Calls may be recursive. There are no closures, function values, default
+  arguments, overloads, or variadics.
+
+## Types and literals
+
+Built-in types: `i64`, `f64`, `bool`, `str`, `unit`, and arrays `[i64]`,
+`[f64]`, `[bool]`, `[str]`. `[unit]` and nested arrays are rejected (E0109).
+
+| Literal | Rules |
+| --- | --- |
+| Integers | Decimal, `_` separators allowed (`1_000_000`); signed 64-bit, overflow is E0004. No hex/octal/binary. |
+| Floats | `1.5`, `2e6`, `6.02e23`, optional `e`/`E` exponent with sign; `_` separators allowed. No `.5`, no suffixes. Invalid floats are E0003. |
+| Booleans | `True`/`False` and `true`/`false`. |
+| Strings | Double-quoted, single-line. Escapes are strict: `\n \r \t \0 \\ \"` only — anything else is E0007, unterminated is E0005. No interpolation. |
+| Arrays | `[1, 2, 3]` infers the element type from the first element. Empty `[]` is always an error (E0219), even with an annotation. A trailing comma is allowed in array literals only — nowhere else in the language. |
+
+There are no implicit conversions. Assigning an `i64` literal to an `f64`
+variable is a type error; use `to_f64(x)` / `to_i64(x)` (the latter
+truncates toward zero).
+
+Identifiers are ASCII letters, digits, and `_`, starting with a letter or
+`_`. Names beginning with `__gold` are reserved (defining one is E0229).
+
+## Variables
+
+```gold
+let inferred = 42
+let typed: i64 = 42
+bare: i64 = 42
+```
+
+All three declaration forms are accepted. Variables are mutable; reassign
+with `name = expr`. **There is no shadowing at all** — declaring a name that
+is visible anywhere in the function, including in an outer block, is E0206
+(for a loop variable, E0217). Branch and loop locals do not leak out of
+their block. Reading an undeclared name is E0209, assigning one is E0215,
+and storing a `unit` value is E0216. Parameter names colliding with builtin
+*function* names is fine; only function definitions are reserved (E0234).
+
+## Statements
+
+- `return` / `return expr` — bare `return` in a value function is E0208;
+  returning a value from a `unit` function is E0207.
+- `print(expr)` — a statement, not a function. Exactly one argument, printed
+  with a newline. `print` is not a reserved name: you may define your own
+  `print`, but statement-position `print(x)` always means the statement.
+  Printing an array or `unit` passes `melt check` but fails code generation
+  (E0308/E0301) — known wart, avoid it.
+- `if cond:` / `elif cond:` / `else:` — `cond` must be `bool`. There is no
+  `else if`; use `elif`.
+- `while cond:` — repeats while `cond` is true.
+- `for v in start..end:` — half-open integer range, `v` is `i64` local to
+  the body, both bounds evaluated once. There is no foreach over
+  arrays/strings; index loops only.
+- `break` / `continue` — innermost loop only; outside a loop is E0228.
+- Assignment `name = expr`, indexed `arr[i] = expr`, and compound forms
+  `+= -= *= /= %=` on both, including string `+=`. The indexed compound
+  form desugars to `a[i] = a[i] op e`: array and index expressions evaluate
+  **twice**. (For `[str]` the old element is dropped before the RHS is
+  evaluated — clone to a temporary first; see the memory model.)
+- Any expression may be a statement; the value is discarded.
+
+A statement must end at a newline (E0103 otherwise).
 
 ## Expressions and operators
 
-Literals include integers, floating-point values, booleans, and double-quoted strings. Names refer to local variables. Calls may be qualified with an imported package alias. Parentheses group expressions. Unary operators are `-` for numbers and `not` for booleans.
+Precedence, low to high (all binary operators left-associative):
 
-| Operators | Meaning |
+| Level | Operators |
 | --- | --- |
-| `or` | Boolean disjunction |
-| `and` | Boolean conjunction |
-| `==`, `!=` | Equality for matching numbers, booleans, or strings |
-| `<`, `<=`, `>`, `>=` | Numeric comparison |
-| `+` | Numeric addition or string concatenation |
-| `-`, `*`, `/`, `%` | Numeric subtraction, multiplication, division, remainder |
+| 1 | `or` |
+| 2 | `and` |
+| 3 | `==` `!=` |
+| 4 | `<` `<=` `>` `>=` |
+| 5 | `+` `-` |
+| 6 | `*` `/` `%` |
+| 7 | unary `-`, `not` |
+| 8 | indexing `a[i]` |
 
-Precedence from low to high is `or`, `and`, equality, comparison, addition/subtraction, multiplication/division/remainder, then unary. Binary operators associate left to right. `and` and `or` short-circuit: `and` skips its right side when the left side is false, and `or` skips it when the left side is true. Boolean literals accept `True`/`False` and the lowercase `true`/`false` spellings. Integer division truncates toward zero. String comparison is case-sensitive and compares UTF-8 text.
+`and`/`or` **short-circuit**: the right side runs only when needed. Semantic
+checking still type-checks both sides. Integer division truncates toward
+zero (`-7 / 2 == -3`, `-7 % 2 == -1`).
 
-Strings support `\\n`, `\\r`, `\\t`, `\\0`, `\\\\`, and `\\"` escapes. Any other escape sequence is a lexer error. Concatenation allocates a new owned string.
+Type rules (violations are E0211/E0210):
 
-## Ownership quick reference
+- `+ - * / %` — both operands the same numeric type; `+` also concatenates
+  `str + str`. String `+=` concatenates too.
+- `==` / `!=` — same type, one of `i64`/`f64`/`bool`/`str`. Arrays and
+  `unit` cannot be compared.
+- `< <= > >=` — numeric only. There is no string ordering.
+- `and`/`or` — `bool` operands. `not` negates `bool`; unary `-` negates
+  numbers.
+- Indexing `arr[i]` / `text[i]` — index must be `i64` (E0221 otherwise);
+  `text[i]` yields the byte as `i64`. Out-of-bounds traps at runtime.
+  A call result may be indexed (`f()[0]`), but calling a call result
+  (`f()()`) does not parse.
+- Qualified names `a.b.c` are only legal as a call target; a bare dotted
+  name is E0108.
 
-`str` and arrays own heap memory; scalars copy freely. Storing a managed value into a `let`, assignment, `return`, `[i] =`, or array literal *moves* it — the source becomes unusable (error `E0230`) until rebound. Call arguments *borrow*: the caller keeps ownership and the callee cannot move a managed parameter (errors `E0232`/`E0233`). Use `clone(x)` to deep-copy a string or array. See [memory-model.md](memory-model.md) for the full rules.
+Exact type equality is required everywhere (E0214) — no implicit numeric
+promotion in assignments, arguments, or returns.
 
-## Built-in functions
+## Builtins
 
-These functions are available in every module without imports; names matching them cannot be redefined.
+Available everywhere without imports. Defining any of these 45 names is
+E0234. Arity errors are E0227 generally (with specific codes for `len`,
+`to_i64`/`to_f64`, `assert` — see diagnostics below).
 
-| Function | Signature | Behavior |
+| Function | Signature | Notes |
 | --- | --- | --- |
-| `len` | `(array or str) -> i64` | Element count or string byte length |
-| `clone` | `(str or array) -> same type` | Deep copy of a managed value |
-| `assert` | `(condition: bool)` | Trap the program when false |
-| `to_f64` / `to_i64` | `(number) -> f64 / i64` | Explicit numeric conversion |
-| `to_str` | `(i64 or f64) -> str` | Format a number as text |
-| `new_i64` / `new_f64` / `new_bool` / `new_str` | `(count: i64) -> [T]` | Allocate a zeroed dynamic array |
-| `substr` | `(text: str, start: i64, count: i64) -> str` | Copy a byte range (clamped) |
-| `chr` | `(code: i64) -> str` | Encode a Unicode code point as UTF-8 |
-| `read_file` / `write_file` / `append_file` | `(path: str, ...) -> str / bool` | File I/O; reads return empty on failure |
-| `rand_f64` / `rand_i64` / `rand_seed` | `() -> f64`, `(bound: i64) -> i64`, `(seed: i64)` | Deterministic randomness |
-| `sqrt` `sin` `cos` `tan` `asin` `acos` `atan` `ln` `log2` `log10` `floor` `ceil` `round` `trunc` `exp` `tanh` `sigmoid` | `(x: f64) -> f64` | libm math functions (`sigmoid` = `1/(1+e^-x)`) |
-| `pow` `atan2` `fmod` | `(x: f64, y: f64) -> f64` | Two-argument math functions |
-| `abs` | `(x: i64 or f64) -> same` | Absolute value |
-| `min` `max` | `(a: T, b: T) -> T` | Smaller/larger of two `i64` or `f64` values |
-| `clamp` | `(value: T, lower: T, upper: T) -> T` | Restrict to inclusive bounds (`i64` or `f64`) |
-| `write_f64s` / `read_f64s` | `(path: str, values: [f64]) -> bool`, `(path: str) -> [f64]` | Binary checkpoint I/O: `[i64 count][raw doubles]`; missing files read as empty |
-| `input` | `() -> str` | Read one line from stdin (empty string on EOF) |
+| `len` | `(str \| [T]) -> i64` | Bytes for strings, elements for arrays (E0222/E0223) |
+| `clone` | `(str \| [T]) -> same` | Deep copy; error on scalars (E0231) |
+| `assert` | `(bool) -> unit` | Traps the program when false (E0225) |
+| `to_i64` / `to_f64` | `(f64) -> i64` / `(i64) -> f64` | Explicit conversion, truncates (E0224) |
+| `to_str` | `(i64 \| f64) -> str` | Format a number (E0235 otherwise) |
+| `new_i64` etc. | `(count: i64) -> [T]` | Zero-filled dynamic array; `[str]` starts as empty strings |
+| `substr` | `(s: str, start, count: i64) -> str` | Byte range, clamped |
+| `chr` | `(code: i64) -> str` | Unicode code point as UTF-8 |
+| `read_file` | `(path: str) -> str` | Whole file, `""` when unreadable |
+| `write_file` / `append_file` | `(path, content: str) -> bool` | Success flag |
+| `write_f64s` / `read_f64s` | `(path, [f64]) -> bool` / `(path) -> [f64]` | Binary `[i64 count][raw doubles]`; missing file reads empty |
+| `input` | `() -> str` | One stdin line, `""` on EOF |
+| `rand_f64` / `rand_i64` / `rand_seed` | `() -> f64`, `(bound) -> i64`, `(seed) -> unit` | Deterministic xorshift; same seed, same sequence |
+| `sqrt sin cos tan asin acos atan ln log2 log10 floor ceil round trunc exp tanh sigmoid` | `(f64) -> f64` | libm unary math; `sigmoid(x) = 1/(1+e^-x)` |
+| `pow` `atan2` `fmod` | `(f64, f64) -> f64` | Two-argument math |
+| `abs` / `min` / `max` / `clamp` | `(T) -> T`, `(T, T) -> T`, `(T, T, T) -> T` | `T` is `i64` or `f64`, same type throughout (E0235) |
 
-Names beginning with `__gold` are reserved for Melt intrinsics such as `__gold_time_seconds`, the `__gold_window_*` dialog functions, and the `__gold_gui_*` window/canvas/widget functions backing `gwindow`; third-party code should not call them directly.
+## Ownership in one paragraph
 
-## Diagnostics and unsupported syntax
+`str` and arrays are heap values with exactly one owner. Storing into a
+binding, returning, index-assigning, or building an array literal *moves*
+a managed value — the source is dead after (E0230) until rebound. Call
+arguments and reads *borrow*: parameters cannot be moved (E0232 — use
+`clone(p)`) or assigned (E0233), but array parameters can be mutated
+through indexing. Full rules in the [memory model](memory-model.md).
 
-Lexer, parser, import, and type-checking errors show an error code, file path, line, source text, caret, and help where available. Clang errors include the invoked compiler command and its output.
+## Diagnostics
 
-Empty array literals (`[]`), nested arrays, array resizing, structs, enums, methods, ranges as values, references (`&T`/`&mut T`), generics, pattern matching, concurrency, arbitrary native library bindings, and graphical window declarations are not accepted syntax in this version.
+Errors are fail-fast (the first error wins) and always carry a code, a
+`path:line:col` location, the source line with a caret, and a help hint
+when one exists:
+
+```
+error[E0214]: expected i64, found str
+ --> src/main.gold:3:14
+3 |     count: i64 = "oops"
+  |              ^^^^^^
+help: ...
+```
+
+Code ranges: E0001–E0007 lexer, E0100–E0112 parser, E0200–E0235 semantic
+(ownership E0230–E0235), E0300–E0314 codegen (mostly internal invariants;
+E0301/E0305/E0307/E0308 are user-reachable), E0400–E0406 project/import
+(E0401 `main` in a package, E0403 missing Forge package). Clang failures
+print the executed command, exit status, and Clang output.
+
+## Not implemented
+
+Structs, tuples, enums, generics, closures, methods, overloading, default
+or variadic arguments, references/pointers, pattern matching, foreach over
+collections, ranges as values, array resizing/concatenation/equality,
+string ordering, bitwise operators, `++`/`--`, string interpolation,
+multiline strings, comments other than `#`, semicolons, one-line or empty
+blocks, trailing commas outside array literals, and cross-compilation.

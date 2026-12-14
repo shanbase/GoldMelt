@@ -1,6 +1,6 @@
 [package]
 name = "time"
-version = "0.1.0"
+version = "0.2.0"
 
 # Monotonic clock. Implemented in Rust (src/lib.rs); `time` is the new name,
 # `gtime` remains as an alias with the same function set.
@@ -13,3 +13,14 @@ source = "src/lib.rs"
 name = "now_seconds"
 returns = "f64"
 names = ["time", "gtime"]
+
+[[native.function]]
+name = "now_millis"
+returns = "i64"
+names = ["time"]
+
+[[native.function]]
+name = "elapsed_since"
+params = ["f64"]
+returns = "f64"
+names = ["time"]

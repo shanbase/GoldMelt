@@ -1,49 +1,139 @@
-# Melt command reference
+# CLI reference
 
-Run `melt --help` for command summaries and `melt COMMAND --help` for argument details. `melt --version` prints the compiler version. Source files use `.gold` (preferred) or `.gld` (legacy).
+`melt --help`, `melt <command> --help`, and `forge <command> --help` print
+the authoritative summaries. This page explains behavior the help text
+doesn't. Sources are `.gold` (preferred) or `.gld` (legacy).
+
+Both tools print progress and diagnostics to stderr (except command results
+noted below), so piping stdout never captures build noise.
 
 ## `melt init [DIRECTORY]`
 
-Create `Gold.toml` and `src/main.gold` in the given directory, or in the current directory when omitted. Melt refuses to replace an existing manifest.
+Creates `melt.toml`, `src/main.gold`, and `.gitignore` (`.melt/`,
+`forge_package/`) in the directory (current directory if omitted). Refuses
+to overwrite when either `melt.toml` or `Gold.toml` already exists.
+Prints `[melt] initialized Gold project in <dir>` and `[melt] next: melt run`
+to stdout.
 
-## `melt add PATH [--as NAME]`
+## `melt build [SOURCE] [--release] [-o PATH] [-q] [-v]`
 
-Add a local Gold package by directory. Melt reads its name from `Gold.toml` and uses it as the import name. `--as NAME` selects another import name.
+Compiles to a native executable with LLVM IR beside it.
 
-The explicit form `melt add NAME --path DIRECTORY` remains available for scripts and existing instructions.
+- No source = the nearest manifest's `package.entry`. With a source, the
+  nearest ancestor manifest still supplies dependencies.
+- Default output: the project root's `.melt/build/<stem>[.exe]` (or
+  `./.melt/build/` for a standalone file outside any project). `-o` overrides.
+- Default flags are `-O0 -g`; `--release` is `-O2`.
+- Progress on stderr, in Melt's voice: a `[melt] <name> <version>` header
+  (manifest identity, or the file stem for standalone files),
+  `[melt] gathering <n> source file(s)`, one `[melt] compiling <unit>` per
+  compiled unit (dependencies first, entry module last), `[melt] checked
+  <m> function(s)`, `[melt] linking <executable>`, and `[melt] done in
+  <seconds>s`. Unchanged native Rust packages are reused, not recompiled.
+- `-v` adds `[melt:debug]` lines: load/check/codegen/link timings, Clang
+  version, LLVM IR path, native library paths, executable path.
+- `-q` suppresses all progress. On Clang failure, the executed command,
+  exit status, and Clang output are printed and the exit code is 1.
 
-Add a local path dependency to the nearest `Gold.toml`. The directory must contain a valid `Gold.toml` and `src/lib.gold` (legacy `src/lib.gld` is accepted). The path is stored relative to the consuming manifest. Built-in package names (`math`, `text`, `nn`, `file`, `time`, `term`, `window`) are reserved and available without adding them; the legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases.
+## `melt run [SOURCE_OR_EXECUTABLE] [--release] [-q] [-v] [-- <ARGS>...]`
 
-## User-scoped Forge packages
+Compiles (when the argument is a `.gold`/`.gld` source) and runs, printing
+`[melt] running <exe>` to stderr first unless quiet. With no argument it
+uses the manifest entry. A non-Gold path is executed directly as an
+existing native binary — handy for running a previously built program
+through Melt.
 
-Forge also accepts `forge install NAME --user` to share a package with your user account. Use `forge list --user`, `forge remove NAME --user`, and `forge update --user` to manage that store. `MELT_USERSPACE` changes its root; the default is `~/.gold` (`%USERPROFILE%\.gold` on Windows).
+- Everything after `--` is forwarded verbatim to the program
+  (`melt run app.gold -- --flag value`). Gold programs cannot read argv yet
+  (`main` takes no arguments); forwarding exists for native executables and
+  future-proofing.
+- If the program exits non-zero, Melt prints `compiled program exited with
+  status <n>` to stderr and exits with the same code (clamped to 1 when the
+  code is out of `u8` range), so scripts see the real result.
+- `-q` shows only the program's own output: compiler progress is suppressed
+  and the `[melt] running` line is omitted.
 
 ## `melt check [SOURCE]`
 
-Load modules and dependencies, parse, and type-check without invoking Clang or producing an executable. If `SOURCE` is omitted, use `package.entry` from the nearest `Gold.toml` in the current directory tree.
+Loads the full program (imports and dependencies) and type-checks it
+without invoking Clang. On success it prints one line to stdout:
+`Checked <source>: <n> Gold source file(s), <m> function(s), no errors`.
+Diagnostics use the format in the [language reference](language-spec.md).
 
-## `melt build [SOURCE] [--release] [-o PATH] [-v] [-q]`
+## `melt add <PATH> [--as NAME]` / `melt add <NAME> --path <DIR>`
 
-Check and compile Gold source to a native executable. `--release` enables Clang `-O2`; the default uses `-O0 -g`. `-o` or `--output` sets the executable path. By default, Melt writes the executable and textual LLVM IR to `.melt/build/`.
-
-`melt build` prints one `Compiling <package>` line per compiled unit (dependencies first, the main module last) and a final `Finished in <seconds>s`, measured from the start of the build, on stderr. Add `--verbose` (`-v`) for source/function counts, native library paths, the Clang version, and artifact paths; `-q`/`--quiet` suppresses progress entirely. On a Clang failure, Melt prints the executed compiler command, exit status, and Clang output.
-
-## `melt run [SOURCE_OR_EXECUTABLE]`
-
-Compile and run a `.gold` or `.gld` source file. With no argument, use the project entry point. If the argument has a different extension, run it as an existing native executable; this includes `.melt/build/program.exe` on Windows.
-
-- `--release` compiles with `-O2` instead of the default `-O0 -g` debug build.
-- `-q` / `--quiet` suppresses compiler progress output so only the program's own output is shown.
-- `-v` / `--verbose` adds compilation details (counts, tool versions, artifact paths) to stderr.
+Attaches a local Gold package to the nearest manifest, writing
+`name = { path = "<relative path>" }` into whichever of `melt.toml` /
+`Gold.toml` discovery finds. With a bare directory argument the import name
+comes from that package's manifest (`--as` overrides); the explicit
+`NAME --path DIR` form is still accepted. Built-in package names are
+reserved by Melt itself and need no `add`. Prints
+`[melt] added Gold dependency ...` to stdout.
 
 ## `melt clean`
 
-Remove `.melt/build/` under the nearest project root (or the current directory when there is no project), including generated LLVM IR and native build outputs. Other contents of `.melt/` are preserved — that directory is Melt's per-project state root, and `build/` is only its artifact subdirectory.
+Removes `<project-root>/.melt/build/` (or `./.melt/build/` with no
+project), including IR and native libraries. Everything else under
+`.melt/` — Melt's per-project state folder — is preserved. Prints
+`[melt] cleaned .melt/build` to stdout.
+
+## `melt lsp`
+
+Starts the language server on stdio (used by the VS Code extension; see
+[vscode-gold/README.md](../vscode-gold/README.md)). Capabilities:
+completion (triggers `.`, `(`, `:`), hover, definition, signature help,
+document symbols, full-document sync, and publish-diagnostics (parse errors
+always; semantic check for documents without imports — cross-file checking
+is the extension's `melt check` path).
 
 ## Project discovery
 
-When a command needs a project and no explicit source was provided, Melt searches the current directory and its parents for `Gold.toml`. `package.entry` is relative to that manifest. For an explicitly supplied source file, Melt also looks for the nearest parent manifest so its dependencies are available.
+Commands that need a project search the current directory and its parents
+for a manifest: `melt.toml` first, then legacy `Gold.toml`. An explicit
+source file also discovers its nearest ancestor manifest so dependencies
+resolve. `package.entry` is relative to the manifest that declares it.
 
-## Packages from Forge
+Import resolution order for `import <name>`:
 
-`forge install <name>` downloads a package into `forge_package/<name>`, records a `version` dependency in `Gold.toml`, and writes `forge.lock`. Melt then resolves that import from `forge_package/` for both `run` and `build` — only imported packages are compiled. See [Forge](forge.md).
+1. The importing package's own manifest dependencies — `path` entry →
+   that directory (relative to its manifest); `version` entry →
+   `forge_package/<name>` (missing → E0403, "run `forge install <name>`").
+2. `forge_package/<name>` in any enclosing project directory (transitive
+   Forge dependencies).
+3. The per-user store: `~/.gold/forge_package/<name>`
+   (`%USERPROFILE%\.gold` on Windows; `MELT_USERSPACE` overrides the root).
+4. The built-in standard library embedded in Melt.
+5. A sibling `<name>.gold` or `<name>/mod.gold` next to the importing file.
+
+Only actually-imported packages compile.
+
+## Environment
+
+| Variable | Effect |
+| --- | --- |
+| `MELT_CLANG` | Path to the Clang executable (must exist when set) |
+| `MELT_RUSTC` | Path to `rustc` for native packages |
+| `MELT_USERSPACE` | Root of the per-user Forge store (default `~/.gold`) |
+| `FORGE_REGISTRY_URL` | Registry index URL or local path (default the shanbase registry) |
+
+## Forge command reference
+
+`--registry URL` is a global flag on every forge command (or use
+`FORGE_REGISTRY_URL`). The default registry is
+`https://github.com/shanbase/forge-registry.git`; a local directory works
+and is how the test suite runs offline.
+
+| Command | Behavior |
+| --- | --- |
+| `forge install <name>[@<version>] [--git URL \| --path DIR] [--force] [--user]` | Install into the project's `forge_package/<name>`, or the user store with `--user`. Adds `name = { version = "..." }` to the manifest (project mode) and records checksum/deps in `forge.lock`. Same-version reinstall with a matching checksum is a no-op; a checksum mismatch reinstalls automatically; `--force` always refetches. `--git`/`--path` bypass the registry and always refresh. |
+| `forge add ...` | Alias for `install`. |
+| `forge remove <name> [--user]` | Delete files, lock entry, and manifest dependency. |
+| `forge list [--user]` | Locked/installed packages plus declared-but-missing dependencies. |
+| `forge info <name> [--user]` | Lockfile details, or the registry entry (repo, versions, description) when not installed. |
+| `forge search <query>` | Registry packages whose name contains the query. |
+| `forge update [name] [--user]` | Reinstall one or every locked package at its latest registry version. |
+| `forge registry` | Print the registry URL in effect. |
+
+Install details (index format, subdirs, publishing, the user store) are in
+[Forge](forge.md). Commit `melt.toml`/`Gold.toml` and `forge.lock`;
+`forge_package/` is gitignored.

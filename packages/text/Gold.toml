@@ -1,6 +1,6 @@
 [package]
 name = "text"
-version = "0.1.0"
+version = "0.2.0"
 
 # Text helpers: byte-oriented string routines (gtext), a word-level
 # tokenizer with hashing-trick encoding (gtoken), and a bigram Markov
@@ -177,3 +177,21 @@ name = "generate"
 params = ["[i64]", "[str]", "i64", "i64", "i64"]
 returns = "str"
 names = ["gmarkov", "text"]
+
+[[native.function]]
+name = "count_substr"
+params = ["str", "str"]
+returns = "i64"
+names = ["text"]
+
+[[native.function]]
+name = "replace_all"
+params = ["str", "str", "str"]
+returns = "str"
+names = ["text"]
+
+[[native.function]]
+name = "repeat"
+params = ["str", "i64"]
+returns = "str"
+names = ["text"]

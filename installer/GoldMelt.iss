@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.4.3"
+  #define AppVersion "0.4.4"
 #endif
 #define LLVMVersion "23.1.7"
 #ifndef StageDir

@@ -242,7 +242,7 @@ fn forge_add_installs_into_forge_package_and_melt_runs_it() {
         String::from_utf8_lossy(&add.stderr)
     );
     assert!(dir.join("forge_package/localmath/src/lib.gold").is_file());
-    let manifest = fs::read_to_string(dir.join("Gold.toml")).unwrap();
+    let manifest = fs::read_to_string(dir.join("melt.toml")).unwrap();
     assert!(manifest.contains("version = \"0.1.0\""), "{manifest}");
     let lock = fs::read_to_string(dir.join("forge.lock")).unwrap();
     assert!(lock.contains("name = \"localmath\""), "{lock}");
@@ -301,6 +301,103 @@ fn melt_run_executes_a_built_native_binary_instead_of_reading_it_as_source() {
     assert_eq!(
         String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n"),
         "native run works\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn melt_run_forwards_arguments_after_double_dash() {
+    // The inner melt binary has no .gold/.gld extension, so the outer melt
+    // executes it as an existing program. `--version` after `--` must reach
+    // the inner melt, which prints `melt <version>`.
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let run = Command::new(compiler)
+        .args(["run", compiler, "--", "--version"])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert!(stdout.contains("melt "), "{stdout}");
+}
+
+#[test]
+fn melt_run_propagates_the_child_exit_code() {
+    // The inner melt rejects the unknown flag itself; clap exits with
+    // status 2 (observed directly from the binary), and the outer melt
+    // must propagate that exact code instead of its generic failure code.
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let run = Command::new(compiler)
+        .args(["run", compiler, "--", "--definitely-not-a-flag"])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(2));
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(stderr.contains("[melt] running "), "{stderr}");
+    assert!(stderr.contains("exited with status 2"), "{stderr}");
+}
+
+#[test]
+fn rebuild_reuses_an_unchanged_native_package_library() {
+    let root = workspace();
+    let examples = root.join("examples");
+    let dir = temporary_dir();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    // Building from examples/ puts artifacts in examples/.melt/build (no
+    // manifest is found above examples/), which no other test uses.
+    let library = examples
+        .join(".melt/build/native/window")
+        .join(if cfg!(windows) {
+            "window.lib"
+        } else {
+            "libwindow.a"
+        });
+    let mut mtimes = Vec::new();
+    for name in [
+        if cfg!(windows) {
+            "window-cache-first.exe"
+        } else {
+            "window-cache-first"
+        },
+        if cfg!(windows) {
+            "window-cache-second.exe"
+        } else {
+            "window-cache-second"
+        },
+    ] {
+        let executable = dir.join(name);
+        let build = Command::new(compiler)
+            .current_dir(&examples)
+            .args([
+                "build",
+                examples.join("window_link.gold").to_str().unwrap(),
+                "-o",
+                executable.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            build.status.success(),
+            "window package did not link: {}\n{}",
+            String::from_utf8_lossy(&build.stdout),
+            String::from_utf8_lossy(&build.stderr)
+        );
+        assert!(
+            library.is_file(),
+            "expected cached native library at {}",
+            library.display()
+        );
+        mtimes.push(fs::metadata(&library).unwrap().modified().unwrap());
+    }
+    assert_eq!(
+        mtimes[0],
+        mtimes[1],
+        "native library {} was rebuilt although its inputs did not change",
+        library.display()
     );
     fs::remove_dir_all(dir).unwrap();
 }
@@ -532,9 +629,72 @@ fn syntax_elif_compound_assignment_and_numeric_literals() {
     let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
     assert_eq!(stdout, "1200\nB\n25\n150\n");
     let stderr = String::from_utf8(run.stderr).unwrap();
-    assert!(stderr.contains("Compiling syntax"), "{stderr}");
-    assert!(stderr.contains("Finished in"), "{stderr}");
+    assert!(stderr.contains("[melt] compiling syntax"), "{stderr}");
+    assert!(stderr.contains("[melt] done in"), "{stderr}");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn init_creates_melt_toml_no_arg_build_and_clean() {
+    let base = temporary_dir();
+    let dir = base.join("hello-app");
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let init = Command::new(compiler)
+        .args(["init", dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    assert!(dir.join("melt.toml").is_file(), "melt.toml should exist");
+    assert!(
+        !dir.join("Gold.toml").exists(),
+        "Gold.toml should not be created by init"
+    );
+
+    let build = Command::new(compiler)
+        .current_dir(&dir)
+        .args(["build"])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    assert!(
+        build.stdout.is_empty(),
+        "build logging must stay off stdout: {}",
+        String::from_utf8_lossy(&build.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&build.stderr).into_owned();
+    assert!(stderr.contains("[melt] done in"), "{stderr}");
+    let artifact = dir
+        .join(".melt/build")
+        .join(if cfg!(windows) { "main.exe" } else { "main" });
+    assert!(
+        artifact.is_file(),
+        "missing artifact {}",
+        artifact.display()
+    );
+
+    let clean = Command::new(compiler)
+        .current_dir(&dir)
+        .args(["clean"])
+        .output()
+        .unwrap();
+    assert!(
+        clean.status.success(),
+        "{}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    assert!(
+        !dir.join(".melt/build").exists(),
+        ".melt/build should be removed"
+    );
+    fs::remove_dir_all(base).unwrap();
 }
 
 #[test]
@@ -634,9 +794,9 @@ fn forge_install_from_registry_then_missing_diagnostic_then_reinstall() {
     let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
     assert!(stdout.ends_with("72\n"), "{stdout}");
     let stderr = String::from_utf8(run.stderr).unwrap();
-    assert!(stderr.contains("Compiling localmath"), "{stderr}");
+    assert!(stderr.contains("[melt] compiling localmath"), "{stderr}");
 
-    // Declared in Gold.toml but deleted from forge_package/: the compiler
+    // Declared in the manifest but deleted from forge_package/: the compiler
     // must say exactly what is missing and how to fix it.
     fs::remove_dir_all(dir.join("forge_package/localmath")).unwrap();
     let missing = Command::new(compiler)

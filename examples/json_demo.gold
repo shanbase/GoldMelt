@@ -24,3 +24,12 @@ def main():
     print(json.compact(built))
     print(json.quote("say \"hi\""))
     print(json.valid("{not json"))
+
+    # has/get_raw checks on the same document. These assert only, so
+    # the printed output above stays exactly as it was.
+    assert(json.has(doc, "$.users[0].name"))
+    assert(json.has(doc, "$.users[1].name"))
+    assert(not json.has(doc, "$.missing"))
+    assert(json.get_raw(doc, "$.users[0].age") == "36")
+    assert(json.get_raw(doc, "$.total") == "2")
+    assert(json.get_raw(doc, "$.users[0]") == "{\"name\":\"Ada\",\"age\":36,\"admin\":true}")

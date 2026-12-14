@@ -1,0 +1,46 @@
+import time
+
+# Mandelbrot escape-time benchmark: for each pixel of a 640 x 400 grid
+# over x in [-2.2, 1.0] and y in [-1.2, 1.2], iterate z = z*z + c from
+# z = 0 for at most 200 steps, stopping when |z|^2 > 4. The checksum
+# is the sum of all escape counts. The coordinate mapping and every
+# floating-point expression are written identically in mandel.rs, so
+# both sides take exactly the same number of steps per pixel. The
+# whole pixel loop is timed.
+
+def format_elapsed(elapsed: f64) -> str:
+    micros: i64 = to_i64(round(elapsed * 1000000.0))
+    if micros < 0:
+        micros = 0
+    whole: i64 = micros / 1000000
+    frac: i64 = micros % 1000000
+    frac_text: str = to_str(frac)
+    while len(frac_text) < 6:
+        frac_text = "0" + frac_text
+    return to_str(whole) + "." + frac_text
+
+def main():
+    width: i64 = 640
+    height: i64 = 400
+    max_iter: i64 = 200
+    checksum: i64 = 0
+    start: f64 = time.now_seconds()
+    py: i64 = 0
+    while py < height:
+        cy: f64 = -1.2 + 2.4 * (to_f64(py) / 399.0)
+        px: i64 = 0
+        while px < width:
+            cx: f64 = -2.2 + 3.2 * (to_f64(px) / 639.0)
+            zr: f64 = 0.0
+            zi: f64 = 0.0
+            iteration: i64 = 0
+            while iteration < max_iter and zr * zr + zi * zi <= 4.0:
+                tmp_r: f64 = zr * zr - zi * zi + cx
+                zi = 2.0 * zr * zi + cy
+                zr = tmp_r
+                iteration = iteration + 1
+            checksum = checksum + iteration
+            px = px + 1
+        py = py + 1
+    elapsed: f64 = time.now_seconds() - start
+    print("mandel checksum=" + to_str(checksum) + " elapsed=" + format_elapsed(elapsed))

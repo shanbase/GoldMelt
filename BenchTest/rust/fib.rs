@@ -1,5 +1,9 @@
 use std::time::Instant;
 
+// Naive recursive Fibonacci: fib(40) with no memoization. Only the
+// fib(40) call is timed; the checksum is the result itself (102334155).
+// Mirrors BenchTest/gold/fib.gold.
+
 fn fib(n: i64) -> i64 {
     if n <= 1 {
         return n;
@@ -8,14 +12,8 @@ fn fib(n: i64) -> i64 {
 }
 
 fn main() {
-    let mut n: i64 = 30;
-    while n <= 40 {
-        for _ in 0..5 {
-            let start = Instant::now();
-            let result = fib(n);
-            let elapsed = start.elapsed().as_secs_f64();
-            println!("{} {} {:.9}", n, result, elapsed);
-        }
-        n += 2;
-    }
+    let start = Instant::now();
+    let checksum = fib(40);
+    let elapsed = start.elapsed().as_secs_f64();
+    println!("fib checksum={} elapsed={:.6}", checksum, elapsed);
 }

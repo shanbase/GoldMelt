@@ -2,6 +2,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
+    time::SystemTime,
 };
 
 use crate::project::{NativeUnit, RustSource};
@@ -108,6 +109,13 @@ pub fn build_native_unit(
     });
 
     if let Some(cargo_toml) = &unit.cargo_toml {
+        let package_dir = cargo_toml.parent().unwrap_or_else(|| Path::new("."));
+        let target = package_dir.join("target").join("release");
+        if let Some(existing) = find_static_library(&target, &unit.lib_name)
+            && cargo_inputs_fresh(&existing, cargo_toml, package_dir)
+        {
+            return Ok(existing);
+        }
         let cargo = resolve_cargo()?;
         let status = Command::new(cargo)
             .arg("build")
@@ -141,19 +149,50 @@ pub fn build_native_unit(
         });
     }
 
+    // Package manifests (when a path source tracks one) also invalidate the
+    // cached library. The unit does not record the manifest path, so check
+    // the usual locations beside the source and in its parent directory
+    // (`<pkg>/src/lib.rs` and `<pkg>/lib.rs` layouts). Embedded units track
+    // no manifest; the written `lib.rs` below is their input.
+    let mut manifest_candidates: Vec<PathBuf> = Vec::new();
     let source = match &unit.source {
         RustSource::Embedded(text) => {
             let path = work.join("lib.rs");
-            fs::write(&path, text).map_err(|error| {
-                format!(
-                    "could not write embedded native source {}: {error}",
-                    path.display()
-                )
-            })?;
+            // Only rewrite when the embedded text changed. Rewriting every
+            // build would bump the source mtime past the library's and
+            // defeat the freshness check below.
+            let needs_write = match fs::read_to_string(&path) {
+                Ok(existing) => existing != *text,
+                Err(_) => true,
+            };
+            if needs_write {
+                fs::write(&path, text).map_err(|error| {
+                    format!(
+                        "could not write embedded native source {}: {error}",
+                        path.display()
+                    )
+                })?;
+            }
             path
         }
-        RustSource::Path(path) => path.clone(),
+        RustSource::Path(path) => {
+            if let Some(dir) = path.parent() {
+                manifest_candidates.push(dir.join("Gold.toml"));
+                manifest_candidates.push(dir.join("melt.toml"));
+                if let Some(parent) = dir.parent() {
+                    manifest_candidates.push(parent.join("Gold.toml"));
+                    manifest_candidates.push(parent.join("melt.toml"));
+                }
+            }
+            path.clone()
+        }
     };
+    // Reuse an unchanged plain-rustc build: the library must be at least as
+    // new as the Rust source and any package manifest. Any metadata error
+    // falls through to a rebuild.
+    if native_lib_fresh(&library, &source, &manifest_candidates) {
+        return Ok(library);
+    }
     let rustc = resolve_rustc()?;
     let opt_level = if release { "3" } else { "1" };
     let status = Command::new(rustc)
@@ -197,6 +236,95 @@ fn find_static_library(dir: &Path, name: &str) -> Option<PathBuf> {
         }
     }
     candidates.into_iter().find(|path| path.is_file())
+}
+
+/// Modification time of `path`, or `None` on any metadata error. Callers
+/// treat `None` as "not fresh" and fall through to rebuilding.
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path)
+        .ok()
+        .and_then(|metadata| metadata.modified().ok())
+}
+
+/// A plain-rustc library is reusable when it exists and is at least as new
+/// as the Rust source and every existing package manifest candidate.
+/// Missing manifests are ignored (the unit may not track one); any other
+/// metadata error makes the library stale.
+fn native_lib_fresh(library: &Path, source: &Path, manifests: &[PathBuf]) -> bool {
+    let Some(library_time) = modified(library) else {
+        return false;
+    };
+    let Some(source_time) = modified(source) else {
+        return false;
+    };
+    if source_time > library_time {
+        return false;
+    }
+    manifests
+        .iter()
+        .filter(|path| path.is_file())
+        .all(|path| modified(path).is_some_and(|manifest_time| manifest_time <= library_time))
+}
+
+/// A cargo-built library is reusable when it is at least as new as
+/// `Cargo.toml`, any `Gold.toml`/`melt.toml` in the package directory, and
+/// every `*.rs` file under the package directory. The walk is cheap for
+/// ordinary packages: `target/` (and `.git`/`.melt`) are skipped and a
+/// large tree falls through to cargo's own fingerprinting. Any metadata
+/// error makes the library stale.
+fn cargo_inputs_fresh(library: &Path, cargo_toml: &Path, package_dir: &Path) -> bool {
+    let Some(library_time) = modified(library) else {
+        return false;
+    };
+    let Some(cargo_time) = modified(cargo_toml) else {
+        return false;
+    };
+    if cargo_time > library_time {
+        return false;
+    }
+    for name in ["Gold.toml", "melt.toml"] {
+        let manifest = package_dir.join(name);
+        if manifest.is_file() && !modified(&manifest).is_some_and(|time| time <= library_time) {
+            return false;
+        }
+    }
+    let mut stack = vec![package_dir.to_path_buf()];
+    let mut entries_seen = 0usize;
+    while let Some(dir) = stack.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => return false,
+        };
+        for entry in entries {
+            entries_seen += 1;
+            if entries_seen > 4096 {
+                return false;
+            }
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => return false,
+            };
+            let path = entry.path();
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                Err(_) => return false,
+            };
+            if file_type.is_dir() {
+                let skipped = path
+                    .file_name()
+                    .is_some_and(|name| name == "target" || name == ".git" || name == ".melt");
+                if !skipped {
+                    stack.push(path);
+                }
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                match modified(&path) {
+                    Some(time) if time <= library_time => {}
+                    _ => return false,
+                }
+            }
+        }
+    }
+    true
 }
 
 fn find_on_path(program: &Path) -> Option<PathBuf> {

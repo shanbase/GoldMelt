@@ -1,6 +1,11 @@
 import time
 
-fn sieve(n: i64, metrics: [i64]):
+# Sieve of Eratosthenes up to 10,000,000. The whole sieve() call is
+# timed on both sides, including its prime table allocation and the
+# final counting pass. The checksum packs both answers into one value:
+# prime_count * 1000000007 + prime_sum.
+
+def sieve(n: i64, metrics: [i64]):
     primes: [bool] = new_bool(n + 1)
     i: i64 = 0
     while i <= n:
@@ -27,17 +32,21 @@ fn sieve(n: i64, metrics: [i64]):
     metrics[0] = count
     metrics[1] = sum
 
-fn main():
-    ns: [i64] = [100000, 1000000, 5000000, 10000000, 25000000, 50000000]
-    k: i64 = 0
-    while k < len(ns):
-        n: i64 = ns[k]
-        metrics: [i64] = new_i64(2)
-        rep: i64 = 0
-        while rep < 5:
-            start: f64 = time.now_seconds()
-            sieve(n, metrics)
-            elapsed: f64 = time.now_seconds() - start
-            print(to_str(n) + " " + to_str(metrics[0]) + " " + to_str(metrics[1]) + " " + to_str(elapsed))
-            rep = rep + 1
-        k = k + 1
+def format_elapsed(elapsed: f64) -> str:
+    micros: i64 = to_i64(round(elapsed * 1000000.0))
+    if micros < 0:
+        micros = 0
+    whole: i64 = micros / 1000000
+    frac: i64 = micros % 1000000
+    frac_text: str = to_str(frac)
+    while len(frac_text) < 6:
+        frac_text = "0" + frac_text
+    return to_str(whole) + "." + frac_text
+
+def main():
+    metrics: [i64] = new_i64(2)
+    start: f64 = time.now_seconds()
+    sieve(10000000, metrics)
+    elapsed: f64 = time.now_seconds() - start
+    checksum: i64 = metrics[0] * 1000000007 + metrics[1]
+    print("sieve checksum=" + to_str(checksum) + " elapsed=" + format_elapsed(elapsed))

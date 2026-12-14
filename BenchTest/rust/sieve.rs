@@ -1,5 +1,11 @@
 use std::time::Instant;
 
+// Sieve of Eratosthenes up to 10,000,000. The whole sieve() call is
+// timed on both sides, including its prime table allocation and the
+// final counting pass. The checksum packs both answers into one
+// value: prime_count * 1000000007 + prime_sum. Mirrors
+// BenchTest/gold/sieve.gold.
+
 fn sieve(n: usize) -> (i64, i64) {
     let mut prime = vec![1u8; n + 1];
     prime[0] = 0;
@@ -24,12 +30,9 @@ fn sieve(n: usize) -> (i64, i64) {
 }
 
 fn main() {
-    for n in [100_000usize, 1_000_000, 5_000_000, 10_000_000, 25_000_000, 50_000_000] {
-        for _ in 0..5 {
-            let start = Instant::now();
-            let (count, sum) = sieve(n);
-            let elapsed = start.elapsed().as_secs_f64();
-            println!("{} {} {} {:.9}", n, count, sum, elapsed);
-        }
-    }
+    let start = Instant::now();
+    let (count, sum) = sieve(10_000_000);
+    let elapsed = start.elapsed().as_secs_f64();
+    let checksum = count * 1_000_000_007 + sum;
+    println!("sieve checksum={} elapsed={:.6}", checksum, elapsed);
 }

@@ -3,7 +3,8 @@
 //! Forge downloads packages from the official Forge Registry index
 //! (<https://github.com/shanbase/forge-registry>) into a project's
 //! `forge_package/<name>` directory, records the resolution in
-//! `forge.lock`, and registers a version dependency in `Gold.toml`. Use
+//! `forge.lock`, and registers a version dependency in the project
+//! manifest (`melt.toml`, or legacy `Gold.toml`). Use
 //! `--user` to install into the per-user package store instead.
 //! Melt resolves `import <name>` against `forge_package/` automatically,
 //! so an installed package participates in compilation on the next
@@ -176,8 +177,7 @@ fn run(cli: Cli) -> Result<(), MeltError> {
                 project::add_version_dependency(&name, &entry.version)?;
             } else if !user {
                 eprintln!(
-                    "note: no {} found; run `melt init` to create a project that uses `{name}`",
-                    project::MANIFEST_FILE
+                    "note: no melt.toml or Gold.toml found; run `melt init` to create a project that uses `{name}`"
                 );
             }
             println!(
@@ -454,13 +454,13 @@ impl InstallState<'_> {
             };
             let manifest_version = project::package_version(&source_root).map_err(|_| {
                 MeltError::Io(format!(
-                    "registry package `{name}` from {} (subdir `{}`) has no valid Gold.toml",
+                    "registry package `{name}` from {} (subdir `{}`) has no valid melt.toml or Gold.toml",
                     entry.repository, entry.subdir
                 ))
             })?;
             if manifest_version != version {
                 return Err(MeltError::Io(format!(
-                    "registry entry for `{name}` says version {version} but its Gold.toml says {manifest_version}; the registry index is out of date"
+                    "registry entry for `{name}` says version {version} but its melt.toml/Gold.toml says {manifest_version}; the registry index is out of date"
                 )));
             }
             (
@@ -483,7 +483,13 @@ impl InstallState<'_> {
             let _ = fs::remove_dir_all(dir);
         }
 
-        let manifest = project::read_manifest(&target.join(project::MANIFEST_FILE))?;
+        let manifest =
+            project::read_manifest(&project::manifest_in_dir(target).ok_or_else(|| {
+                MeltError::Io(format!(
+                    "installed package `{name}` has no melt.toml or Gold.toml in {}",
+                    target.display()
+                ))
+            })?)?;
         let mut dep_names: Vec<String> = manifest.dependencies.keys().cloned().collect();
         dep_names.sort();
         let entry = LockEntry {
@@ -514,8 +520,14 @@ impl InstallState<'_> {
                     }
                     copy_dir(dep_path, &dep_target)?;
                     let dep_version = project::package_version(&dep_target)?;
-                    let dep_manifest =
-                        project::read_manifest(&dep_target.join(project::MANIFEST_FILE))?;
+                    let dep_manifest = project::read_manifest(
+                        &project::manifest_in_dir(&dep_target).ok_or_else(|| {
+                            MeltError::Io(format!(
+                                "installed package `{dependency}` has no melt.toml or Gold.toml in {}",
+                                dep_target.display()
+                            ))
+                        })?,
+                    )?;
                     let dep_entry = LockEntry {
                         name: dependency.clone(),
                         version: dep_version,
@@ -774,8 +786,7 @@ fn operation_root(user: bool) -> Result<PathBuf, MeltError> {
 }
 
 fn find_manifest_path(root: &Path) -> Option<PathBuf> {
-    let path = root.join(project::MANIFEST_FILE);
-    path.is_file().then_some(path)
+    project::manifest_in_dir(root)
 }
 
 fn forge_dir(root: &Path, name: &str) -> PathBuf {
