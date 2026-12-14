@@ -1,11 +1,23 @@
 import json
 import time
 
+fn build_dataset(count: i64) -> str:
+    users: str = "["
+    i: i64 = 0
+    while i < count:
+        if i > 0:
+            users = users + ","
+        users = users + "{\"id\":" + to_str(i + 1) + ",\"name\":" + json.quote("user_" + to_str(i)) + ",\"age\":" + to_str(18 + i % 63) + ",\"active\":true}"
+        i = i + 1
+    return "{\"users\":" + users + "]}"
+
 fn main():
-    source: str = json.make_dataset(10000)
-    expected: str = json.analyze(source)
+    source: str = build_dataset(2000)
     print("bytes " + to_str(len(source)))
-    print("stats " + expected)
+    print("valid")
+    print(json.valid(source))
+    print("last age " + to_str(json.get_i64(source, "$.users[1999].age")))
+    print("count " + to_str(json.length(source, "$.users")))
     test: i64 = 0
     while test < 3:
         rep: i64 = 0
@@ -14,18 +26,15 @@ fn main():
             start: f64 = time.now_seconds()
             result: str = ""
             if test == 0:
-                result = json.analyze(source)
+                result = json.pretty(source)
+            elif test == 1:
+                result = json.compact(source)
             else:
-                if test == 1:
-                    result = json.serialize_dataset(10000)
-                else:
-                    result = json.roundtrip(source)
+                result = json.compact(json.pretty(source))
             elapsed: f64 = time.now_seconds() - start
             total = total + elapsed
-            if test == 0 and result != expected:
-                print("parse-analysis mismatch")
-            if test > 0 and json.analyze(result) != expected:
-                print("serialization mismatch")
+            if test == 2 and result != json.compact(source):
+                print("roundtrip mismatch")
             rep = rep + 1
         print(to_str(test) + " " + to_str(total / 10.0))
         test = test + 1

@@ -1,22 +1,32 @@
 import window
 
-# Widget demo: a label, a button, and an entry field wired together with
-# the window event loop. Type in the entry and press the button (or Enter)
-# to update the greeting label.
+# A small Tkinter-style form: create the widgets, stack them with
+# place_below / place_right, then run one event loop. Type a name,
+# press the button (or Enter), and the greeting label updates.
 
 fn main():
     win: i64 = window.open_window("Gold Widgets", 520, 300)
     if win == 0:
         print("could not open a window")
         return
-    title: i64 = window.label(win, "Gold Widgets", 24, 20, 300, 32)
-    window.widget_set_text(title, "Gold Widgets")
-    prompt: i64 = window.label(win, "Name:", 24, 80, 80, 24)
-    name_box: i64 = window.entry(win, 110, 76, 240, 28)
+
+    panel: i64 = window.frame(win, 16, 16, 488, 232)
+    title: i64 = window.label(win, "Gold Widgets", 32, 32, 300, 32)
+    prompt: i64 = window.label(win, "Name:", 32, 96, 80, 24)
+
+    name_box: i64 = window.entry(win, 0, 0, 240, 28)
+    window.place_right(name_box, prompt, 8)
     window.widget_focus(name_box)
-    greet: i64 = window.label(win, "Hello!", 24, 130, 400, 28)
-    action: i64 = window.button(win, "Greet", 360, 72, 110, 36)
-    hint: i64 = window.label(win, "Type a name and press Greet or Enter.", 24, 190, 460, 24)
+
+    action: i64 = window.button(win, "Greet", 0, 0, 110, 36)
+    window.place_right(action, name_box, 8)
+
+    greet: i64 = window.label(win, "Hello!", 32, 0, 300, 32)
+    window.place_below(greet, prompt, 40)
+
+    hint: i64 = window.label(win, "Type a name and press Greet or Enter.", 32, 0, 420, 24)
+    window.place_below(hint, greet, 24)
+
     events: [i64] = new_i64(8)
     running: bool = true
     while running and window.window_is_open(win):
@@ -24,17 +34,17 @@ fn main():
         while kind != window.event_none():
             if kind == window.event_quit():
                 running = false
-            if kind == window.event_command():
+            elif kind == window.event_command():
                 widget: i64 = window.event_widget(events)
                 if widget == action or widget == name_box:
                     text: str = window.widget_text(name_box)
                     window.widget_set_text(greet, "Hello, " + text + "!")
-            if kind == window.event_key_down():
+            elif kind == window.event_key_down():
                 key: i64 = window.event_key(events)
                 if key == window.vk_enter():
                     text: str = window.widget_text(name_box)
                     window.widget_set_text(greet, "Hello, " + text + "!")
-                if key == window.vk_escape():
+                elif key == window.vk_escape():
                     running = false
             kind = window.poll(win, events)
         window.sleep_ms(16)
