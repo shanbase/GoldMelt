@@ -52,7 +52,7 @@ fn main():
     print(math.mean2(10.0, 14.0))
 ```
 
-The compiler includes `math`, `text`, `nn`, `file`, `time`, `term`, and `window` as first-party packages, implemented in Rust under [`packages/`](packages/). They can be imported without adding a dependency; their APIs are in [the package catalog](docs/packages.md). The legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases with their original function sets. On Windows, `window` opens native windows with canvas drawing and label/button/entry widgets plus message dialogs; on other systems it uses the terminal. External packages currently use local paths; a network registry is not part of this release.
+The compiler includes `math`, `text`, `nn`, `file`, `time`, `term`, and `window` as first-party packages, implemented in Rust under [`packages/`](packages/). They can be imported without adding a dependency; their APIs are in [the package catalog](docs/packages.md). The legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases with their original function sets. On Windows, `window` opens native windows with canvas drawing and label/button/entry widgets plus message dialogs; on other systems it uses the terminal. External packages come from local paths (`melt add`) or from the Forge Registry: `forge install window` downloads the package into the project's `forge_package/` directory, records it in `Gold.toml` and `forge.lock`, and Melt compiles it with the program. See [Forge](forge.md).
 
 ## Language
 

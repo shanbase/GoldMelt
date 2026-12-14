@@ -1,0 +1,26 @@
+import json
+
+# A small tour of the general JSON package: build a document, pretty-print
+# it, then query it back by path. Paths look like $.users[0].name (the
+# leading $ is optional); missing paths return empty/zero/false, and
+# length returns -1 for a missing path.
+
+fn main():
+    doc: str = "{\"users\":[{\"name\":\"Ada\",\"age\":36,\"admin\":true},{\"name\":\"Grace\",\"age\":85,\"admin\":false}],\"total\":2}"
+    print(json.valid(doc))
+    print(json.pretty(doc))
+    print(json.get_str(doc, "$.users[1].name"))
+    print(json.get_i64(doc, "users[0].age"))
+    print(json.get_bool(doc, "$.users[0].admin"))
+    print(json.kind(doc, "$.users"))
+    print(json.length(doc, "$.users"))
+    print(json.length(doc, "$.missing"))
+    keys: [str] = json.keys_at(doc, "$.users[0]")
+    print(keys[0] + "," + keys[1] + "," + keys[2])
+
+    # Build documents from raw JSON fragments.
+    tags: [str] = ["\"gold\"", "\"native\""]
+    built: str = json.object_text(["owner", "tags"], ["\"shan\"", json.array_text(tags)])
+    print(json.compact(built))
+    print(json.quote("say \"hi\""))
+    print(json.valid("{not json"))

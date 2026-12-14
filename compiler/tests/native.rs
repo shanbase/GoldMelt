@@ -146,6 +146,14 @@ fn window_package_uses_an_interactive_terminal_fallback() {
 }
 
 #[test]
+fn compiles_and_runs_the_json_demo() {
+    compile_and_run(
+        "examples/json_demo.gold",
+        "1\n{\n  \"users\": [\n    {\n      \"name\": \"Ada\",\n      \"age\": 36,\n      \"admin\": true\n    },\n    {\n      \"name\": \"Grace\",\n      \"age\": 85,\n      \"admin\": false\n    }\n  ],\n  \"total\": 2\n}\nGrace\n36\n1\narray\n2\n-1\nname,age,admin\n{\"owner\":\"shan\",\"tags\":[\"gold\",\"native\"]}\n\"say \\\"hi\\\"\"\n0\n",
+    );
+}
+
+#[test]
 fn compiles_a_local_external_gold_package_dependency() {
     compile_and_run("examples/packaged/src/main.gold", "144\n32\n");
 }
@@ -202,7 +210,7 @@ fn initializes_a_project_adds_a_package_and_runs_its_entry_point() {
 }
 
 #[test]
-fn forge_add_vendors_a_package_and_melt_runs_it() {
+fn forge_add_installs_into_forge_package_and_melt_runs_it() {
     let root = workspace();
     let dir = temporary_dir();
     let compiler = env!("CARGO_BIN_EXE_melt");
@@ -233,9 +241,12 @@ fn forge_add_vendors_a_package_and_melt_runs_it() {
         "forge add failed: {}",
         String::from_utf8_lossy(&add.stderr)
     );
-    assert!(dir.join("vendor/localmath/src/lib.gold").is_file());
+    assert!(dir.join("forge_package/localmath/src/lib.gold").is_file());
     let manifest = fs::read_to_string(dir.join("Gold.toml")).unwrap();
-    assert!(manifest.contains("vendor/localmath"), "{manifest}");
+    assert!(manifest.contains("version = \"0.1.0\""), "{manifest}");
+    let lock = fs::read_to_string(dir.join("forge.lock")).unwrap();
+    assert!(lock.contains("name = \"localmath\""), "{lock}");
+    assert!(lock.contains("checksum = \""), "{lock}");
 
     let run = Command::new(compiler)
         .current_dir(&dir)
@@ -498,4 +509,176 @@ fn reports_type_errors_with_source_context() {
     assert!(diagnostic.contains("type mismatch"), "{diagnostic}");
     assert!(diagnostic.contains("invalid.gld:2:18"), "{diagnostic}");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn syntax_elif_compound_assignment_and_numeric_literals() {
+    let dir = temporary_dir();
+    let source = dir.join("syntax.gold");
+    fs::write(
+        &source,
+        "fn grade(score: i64) -> str:\n    if score >= 90:\n        return \"A\"\n    elif score >= 50:\n        return \"B\"\n    else:\n        return \"C\"\n\nfn main():\n    total: i64 = 1_000\n    total += 250\n    total -= 50\n    print(total)\n    print(grade(75))\n    values: [i64] = [10, 20]\n    values[1] += 5\n    print(values[1])\n    print(1.5e2)\n",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args(["run", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "1200\nB\n25\n150\n");
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(stderr.contains("Compiling syntax"), "{stderr}");
+    assert!(stderr.contains("Finished in"), "{stderr}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rejects_unknown_string_escapes() {
+    let dir = temporary_dir();
+    let source = dir.join("escape.gold");
+    fs::write(&source, "fn main():\n    print(\"bad\\q\")\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args(["check", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostic.contains("unknown escape"), "{diagnostic}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Build a throwaway registry index git repo containing one entry that
+/// points back at this repository's `examples/localmath` package.
+fn local_registry(root: &std::path::Path) -> std::path::PathBuf {
+    let registry = temporary_dir().join("registry");
+    fs::create_dir_all(registry.join("packages")).unwrap();
+    let entry = format!(
+        "[package]\nname = \"localmath\"\nversion = \"0.1.0\"\nrepository = \"{}\"\nsubdir = \"examples/localmath\"\ndescription = \"Local test package\"\n",
+        root.to_string_lossy().replace('\\', "/")
+    );
+    fs::write(registry.join("packages/localmath.toml"), entry).unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec!["add", "-A"],
+        vec![
+            "-c",
+            "user.name=Forge Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "index",
+        ],
+    ] {
+        let status = Command::new("git")
+            .current_dir(&registry)
+            .args(&args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    }
+    registry
+}
+
+#[test]
+fn forge_install_from_registry_then_missing_diagnostic_then_reinstall() {
+    let root = workspace();
+    let registry = local_registry(&root);
+    let dir = temporary_dir();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let forge = env!("CARGO_BIN_EXE_forge");
+    let init = Command::new(compiler)
+        .args(["init", dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    fs::write(
+        dir.join("src/main.gold"),
+        "import localmath\n\nfn main():\n    print(localmath.double_square(6))\n",
+    )
+    .unwrap();
+
+    let forge_in = |args: &[&str]| {
+        Command::new(forge)
+            .current_dir(&dir)
+            .env("FORGE_REGISTRY_URL", registry.to_string_lossy().as_ref())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let install = forge_in(&["install", "localmath@0.1.0"]);
+    assert!(
+        install.status.success(),
+        "forge install failed: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+    assert!(dir.join("forge_package/localmath/src/lib.gold").is_file());
+    assert!(dir.join("forge.lock").is_file());
+
+    let run = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert!(stdout.ends_with("72\n"), "{stdout}");
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(stderr.contains("Compiling localmath"), "{stderr}");
+
+    // Declared in Gold.toml but deleted from forge_package/: the compiler
+    // must say exactly what is missing and how to fix it.
+    fs::remove_dir_all(dir.join("forge_package/localmath")).unwrap();
+    let missing = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let diagnostic = String::from_utf8(missing.stderr).unwrap();
+    assert!(
+        diagnostic.contains("forge install localmath"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("main.gold:1:"), "{diagnostic}");
+
+    // Removing the package entirely also reports cleanly, and reinstalling
+    // restores a working program.
+    let remove = forge_in(&["remove", "localmath"]);
+    assert!(
+        remove.status.success(),
+        "{}",
+        String::from_utf8_lossy(&remove.stderr)
+    );
+    let reinstall = forge_in(&["install", "localmath"]);
+    assert!(
+        reinstall.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reinstall.stderr)
+    );
+    let run = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert!(stdout.ends_with("72\n"), "{stdout}");
+
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(registry.parent().unwrap()).unwrap();
 }

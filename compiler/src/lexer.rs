@@ -17,6 +17,7 @@ pub enum Kind {
     Return,
     Let,
     If,
+    Elif,
     Else,
     While,
     True,
@@ -41,6 +42,11 @@ pub enum Kind {
     Star,
     Slash,
     Percent,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    SlashEq,
+    PercentEq,
     Equal,
     EqualEqual,
     BangEqual,
@@ -166,6 +172,7 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                     "return" => Kind::Return,
                     "let" => Kind::Let,
                     "if" => Kind::If,
+                    "elif" => Kind::Elif,
                     "else" => Kind::Else,
                     "while" => Kind::While,
                     "true" => Kind::True,
@@ -182,23 +189,50 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                     name => Kind::Name(name.to_owned()),
                 }
             } else if ch.is_ascii_digit() {
-                offset += 1;
-                while bytes.get(offset).is_some_and(u8::is_ascii_digit) {
+                // Integers may contain `_` separators (1_000_000); floats may
+                // also carry a decimal part and an exponent (1.5e-3, 2e6).
+                while bytes
+                    .get(offset)
+                    .is_some_and(|b| b.is_ascii_digit() || *b == b'_')
+                {
                     offset += 1;
                 }
+                let mut is_float = false;
                 if bytes.get(offset) == Some(&b'.')
                     && bytes.get(offset + 1).is_some_and(u8::is_ascii_digit)
                 {
+                    is_float = true;
                     offset += 1;
-                    while bytes.get(offset).is_some_and(u8::is_ascii_digit) {
+                    while bytes
+                        .get(offset)
+                        .is_some_and(|b| b.is_ascii_digit() || *b == b'_')
+                    {
                         offset += 1;
                     }
-                    let value = line[start..offset].parse().map_err(|_| {
+                }
+                if matches!(bytes.get(offset), Some(b'e' | b'E')) {
+                    let exponent_start = offset
+                        + 1
+                        + usize::from(matches!(bytes.get(offset + 1), Some(b'+' | b'-')));
+                    if bytes.get(exponent_start).is_some_and(u8::is_ascii_digit) {
+                        is_float = true;
+                        offset = exponent_start;
+                        while bytes
+                            .get(offset)
+                            .is_some_and(|b| b.is_ascii_digit() || *b == b'_')
+                        {
+                            offset += 1;
+                        }
+                    }
+                }
+                let cleaned: String = line[start..offset].chars().filter(|c| *c != '_').collect();
+                if is_float {
+                    let value = cleaned.parse().map_err(|_| {
                         error("E0003", "invalid floating point literal", span, None)
                     })?;
                     Kind::Float(value)
                 } else {
-                    let value = line[start..offset].parse().map_err(|_| {
+                    let value = cleaned.parse().map_err(|_| {
                         error("E0004", "integer literal is out of range", span, None)
                     })?;
                     Kind::Integer(value)
@@ -222,14 +256,24 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                             break;
                         };
                         offset += 1;
-                        value.push(match escaped {
-                            'n' => '\n',
-                            'r' => '\r',
-                            't' => '\t',
-                            '\\' => '\\',
-                            '"' => '"',
-                            other => other,
-                        });
+                        match escaped {
+                            'n' => value.push('\n'),
+                            'r' => value.push('\r'),
+                            't' => value.push('\t'),
+                            '0' => value.push('\0'),
+                            '\\' => value.push('\\'),
+                            '"' => value.push('"'),
+                            other => {
+                                return Err(error(
+                                    "E0007",
+                                    format!("unknown escape sequence `\\{other}`"),
+                                    span,
+                                    Some(
+                                        "supported escapes are \\n, \\r, \\t, \\0, \\\\, and \\\"",
+                                    ),
+                                ));
+                            }
+                        }
                     } else {
                         value.push(next);
                     }
@@ -252,14 +296,34 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                         Kind::DotDot
                     }
                     '.' => Kind::Dot,
+                    '+' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::PlusEq
+                    }
                     '+' => Kind::Plus,
                     '-' if bytes.get(offset) == Some(&b'>') => {
                         offset += 1;
                         Kind::Arrow
                     }
+                    '-' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::MinusEq
+                    }
                     '-' => Kind::Minus,
+                    '*' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::StarEq
+                    }
                     '*' => Kind::Star,
+                    '/' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::SlashEq
+                    }
                     '/' => Kind::Slash,
+                    '%' if bytes.get(offset) == Some(&b'=') => {
+                        offset += 1;
+                        Kind::PercentEq
+                    }
                     '%' => Kind::Percent,
                     '=' if bytes.get(offset) == Some(&b'=') => {
                         offset += 1;

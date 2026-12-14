@@ -1,47 +1,117 @@
 # Forge — the Gold package manager
 
-Forge is Melt's companion tool for fetching and linking Gold packages. It ships as a second binary next to `melt` (`forge.exe` / `forge`). The Gold language and `melt` compiler are unchanged; Forge only manages dependencies.
+Forge installs Gold packages into a project-local `forge_package/` directory. Melt resolves `import <name>` against that directory automatically, so an installed package is compiled into the program on the next `melt run` or `melt build` — no manifest editing needed beyond what Forge does for you.
 
-## Concepts
+## Quick start
 
-- **Registry** — a per-user cache at `~/.forge/packages/<name>` holding fetched package sources. On Windows this is `%USERPROFILE%\.forge\packages`.
-- **Vendor directory** — `<project>/vendor/<name>` inside a Gold project. `forge add` copies the registry entry here and registers it as a path dependency in `Gold.toml`, so builds are reproducible offline.
+```sh
+melt init my-app
+cd my-app
+forge install window
+# forge_package/window/ now exists, Gold.toml gained a version
+# dependency, and forge.lock records the resolved version + checksum.
+```
+
+```gold
+import window
+
+fn main():
+    print(window.rgb(255, 128, 0))
+```
+
+```sh
+melt run     # Compiling window / Compiling main / Finished in ...
+melt build   # same resolution; produces .melt/build/main[.exe]
+```
+
+## What install does
+
+1. Finds the project root (the nearest ancestor containing `Gold.toml`, otherwise the current directory).
+2. Creates `forge_package/` if it does not exist.
+3. Looks the package up in the registry index (see below), or uses an explicit `--git`/`--path` source.
+4. Clones the package repository (shallow) and, if the index entry names a `subdir`, takes the package from that subdirectory.
+5. Verifies the package: it must contain a valid `Gold.toml` whose `package.version` matches the resolved version.
+6. Copies the package into `forge_package/<name>/`, recursively installing its own dependencies the same way.
+7. Writes `forge.lock` (name, version, source, subdir, checksum, dependencies) and adds `name = { version = "..." }` to `Gold.toml` when a manifest exists.
+
+Re-running `forge install <name>` when the same version is already present and its checksum still matches `forge.lock` is a no-op — nothing is re-downloaded. `--force` always refetches. If the installed files were edited or corrupted (checksum mismatch), Forge reinstalls them automatically.
 
 ## Commands
 
-### `forge install <name> --git <url> | --path <dir> [--force]`
+### `forge install <name>[@<version>] [--git URL | --path DIR] [--force]`
 
-Fetch a package into the registry without linking it. `--git` runs `git clone --depth 1`; the repository root must contain a `Gold.toml` and `src/lib.gold`. `--path` copies a local package directory. Existing entries are kept unless `--force` is passed.
+Install a package from the registry. With no `@version`, the highest indexed version is used. `--git` and `--path` bypass the registry and take the source directly (explicit sources always refresh the install).
 
-### `forge add <name> [--git <url> | --path <dir>] [--force]`
+### `forge add <name>[@<version>] [...]`
 
-Make a package usable by a project: fetch it into the registry when `--git`/`--path` is given (or require an existing registry entry), copy it to `vendor/<name>`, and add a `path` dependency to the nearest `Gold.toml`. `--force` replaces an existing vendor copy.
+Alias for `install`, kept for compatibility with older projects.
 
 ### `forge remove <name>`
 
-Drop the dependency entry from the nearest `Gold.toml`. Vendored files are left in place so removal is reversible.
+Deletes `forge_package/<name>`, its `forge.lock` entry, and its `Gold.toml` dependency.
 
 ### `forge list`
 
-Print the dependencies of the nearest `Gold.toml`.
+Lists locked/installed packages with versions, plus any manifest dependencies that are declared but not installed.
+
+### `forge info <name>`
+
+Shows lockfile details for an installed package, or the registry entry (repository, versions, description) for one that is not installed.
+
+### `forge search <query>`
+
+Lists registry packages whose name contains the query.
+
+### `forge update [name]`
+
+Reinstalls one package (or every locked package) at its latest registry version and refreshes the manifest and lockfile.
 
 ### `forge registry`
 
-Print the registry directory path.
+Prints the registry URL in use. Override it with `--registry URL` (on any command) or the `FORGE_REGISTRY_URL` environment variable; a local directory path works and is how tests run offline.
 
-## Example
+## The registry index
 
-```powershell
-forge install mylib --git https://github.com/example/mylib
-# inside a Gold project:
-forge add mylib
-forge list          # mylib -> vendor/mylib
-melt run            # `import mylib` now resolves
-forge remove mylib  # unlink; vendor/mylib files remain
+The official index is <https://github.com/shanbase/forge-registry>, `packages/<name>.toml` — one small file per package. The first-party packages (`math`, `text`, `nn`, `file`, `time`, `term`, `window`, `json`) are also hosted in that repository under `packages/<name>/`; third-party packages keep their source in their own repository and their index entry points at it:
+
+```toml
+[package]
+name = "window"
+version = "0.1.0"
+repository = "https://github.com/shanbase/GoldMelt.git"
+subdir = "packages/window"
+description = "Native windows, canvas drawing, and widgets"
 ```
 
-## Notes
+- `repository` (required): where Forge clones the source from.
+- `subdir` (optional): subdirectory of that repository containing the package's `Gold.toml`.
+- `version` + `ref` (optional): a single published version, optionally pinned to a git branch/tag/commit.
+- `[[version]]` entries (optional, repeatable): several published versions, each optionally with its own `ref`. Without a requested version, Forge picks the highest one.
 
-- Forge validates that fetched sources are Gold packages (`Gold.toml` + `src/lib.gold`) before installing.
-- Built-in packages (`math`, `text`, `nn`, `file`, `time`, `term`, `window`) are embedded in `melt` and need no installation — `import text` works anywhere.
-- There is no remote registry server or version resolution yet; `--git` clones whatever the default branch contains. Package names must be valid Gold identifiers and cannot shadow built-ins.
+To publish a package, add its index file to the registry repository (a pull request is enough). Keep the indexed version in sync with the `package.version` in your `Gold.toml` — Forge refuses to install when they disagree.
+
+## Import resolution in Melt
+
+For each `import <name>`, Melt checks, in order:
+
+1. The importing package's own `Gold.toml` dependencies — a `path` entry points at a local directory; a `version` entry points at `forge_package/<name>` under that package's project root (and fails with a "run `forge install <name>`" diagnostic when it is missing).
+2. `forge_package/<name>` in any enclosing project directory (this is what makes transitive Forge dependencies resolve).
+3. The built-in standard library (`math`, `text`, `nn`, `file`, `time`, `term`, `window`, and their legacy `g*` aliases), which is embedded in Melt.
+4. A sibling module `<name>.gold` / `<name>/mod.gold` next to the importing file.
+
+Only packages actually imported (directly or transitively) are compiled; unrelated directories in `forge_package/` are ignored.
+
+## Project layout after installing
+
+```text
+my-app/
+├── Gold.toml          # gained: window = { version = "0.1.0" }
+├── forge.lock         # resolved versions + checksums (commit this)
+├── forge_package/
+│   └── window/
+│       ├── Gold.toml
+│       └── src/lib.rs
+└── src/main.gold
+```
+
+`melt init` writes a `.gitignore` covering `.melt/` and `forge_package/`; commit `Gold.toml` and `forge.lock` so other machines reproduce the same resolution with `forge install` (Forge re-downloads anything missing from `forge_package/`).

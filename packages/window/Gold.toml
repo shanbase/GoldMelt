@@ -321,3 +321,60 @@ names = ["window", "gwindow"]
 name = "widget_focus"
 params = ["i64"]
 names = ["window", "gwindow"]
+
+[[native.function]]
+name = "frame"
+params = ["i64", "i64", "i64", "i64", "i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_x"
+params = ["i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_y"
+params = ["i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_width"
+params = ["i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "widget_height"
+params = ["i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "window_width"
+params = ["i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "window_height"
+params = ["i64"]
+returns = "i64"
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "place_below"
+params = ["i64", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "place_right"
+params = ["i64", "i64", "i64"]
+names = ["window", "gwindow"]
+
+[[native.function]]
+name = "center_in_window"
+params = ["i64", "i64"]
+names = ["window", "gwindow"]

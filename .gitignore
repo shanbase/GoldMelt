@@ -1,5 +1,6 @@
 /target/
 .melt/
+forge_package/
 *.ll
 *.exe
 *.pdb

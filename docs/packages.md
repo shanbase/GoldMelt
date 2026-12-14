@@ -1,6 +1,6 @@
 # First-party packages
 
-The standard library is seven packages implemented in **Rust** under [`packages/`](../packages/). Melt embeds each package's manifest and Rust source into its binary; `melt build` compiles the Rust to a static library and links it into the executable. Calls are type-checked like ordinary Gold functions, and managed values (`str`, arrays) cross the boundary with the same ownership rules as Gold-to-Gold calls.
+The standard library is eight packages implemented in **Rust** under [`packages/`](../packages/). Melt embeds each package's manifest and Rust source into its binary; `melt build` compiles the Rust to a static library and links it into the executable. Calls are type-checked like ordinary Gold functions, and managed values (`str`, arrays) cross the boundary with the same ownership rules as Gold-to-Gold calls.
 
 Every package also answers to its legacy `g*` name (`gmath`, `gtext`, ...), which exposes exactly the functions that package used to provide. The new names expose the merged namespace. For example `import gmath` gives the twelve original `gmath` functions, while `import math` gives all math-family functions.
 
@@ -168,6 +168,25 @@ Monotonic clock in seconds for measuring elapsed durations; subtract two reading
 | --- | --- | --- |
 | `now_seconds` | `() -> f64` | Current monotonic reading in seconds |
 
+## `json`
+
+General-purpose JSON: parse, query, build, and serialize arbitrary JSON documents. Values are addressed by path strings such as `"$.users[0].name"` (leading `$` optional; `""`/`"$"` is the root). Missing paths return empty/zero/false, except `length`, which returns `-1` for a missing path.
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `valid` | `(text: str) -> bool` | Whether the text is well-formed JSON |
+| `pretty` | `(text: str) -> str` | Reformat with 2-space indent (`""` when invalid) |
+| `compact` | `(text: str) -> str` | Minified JSON (`""` when invalid) |
+| `kind` | `(text, path: str) -> str` | `"null"`, `"bool"`, `"number"`, `"string"`, `"array"`, `"object"`, or `""` |
+| `length` | `(text, path: str) -> i64` | Array/object member count or string character count |
+| `get_str` | `(text, path: str) -> str` | String value at path (numbers/bools formatted, else `""`) |
+| `get_i64` / `get_f64` | `(text, path: str) -> i64 / f64` | Numeric value at path (truncating, `0` when absent) |
+| `get_bool` | `(text, path: str) -> bool` | Boolean value at path |
+| `keys_at` | `(text, path: str) -> [str]` | Object keys at path, in document order |
+| `escape` / `quote` | `(text: str) -> str` | JSON-escaped content / quoted JSON string |
+| `array_text` | `(items: [str]) -> str` | JSON array built from raw JSON texts (`""` if any is invalid) |
+| `object_text` | `(keys: [str], values: [str]) -> str` | JSON object built from keys and raw JSON value texts |
+
 ## `term`
 
 Typed convenience functions for newline-terminated terminal output. They print through the C runtime so output interleaves correctly with `print`.
@@ -232,11 +251,30 @@ Native child controls placed in client pixels; they report clicks/typing through
 | `label` | `(window, text, x, y, w, h) -> i64` | Static text |
 | `button` | `(window, text, x, y, w, h) -> i64` | Push button |
 | `entry` | `(window, x, y, w, h) -> i64` | Single-line text field |
+| `frame` | `(window, x, y, w, h) -> i64` | Etched border panel behind other widgets |
 | `widget_move` | `(widget, x, y, w, h)` | Reposition/resize |
 | `widget_text` | `(widget) -> str` | Read widget text |
 | `widget_set_text` | `(widget, text)` | Set widget text |
 | `widget_set_enabled` | `(widget, enabled)` | Enable (`1`) or disable (`0`) |
 | `widget_focus` | `(widget)` | Give keyboard focus |
+
+### Layout helpers
+
+Widgets report their rectangle (`widget_x`, `widget_y`, `widget_width`, `widget_height`, in parent client coordinates) and windows report their client size (`window_width`, `window_height`). On top of that, three placement helpers stack widgets relative to each other so form code reads top-to-bottom instead of tracking absolute coordinates (see `examples/gui_widgets.gold`):
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `place_below` | `(widget, anchor, gap: i64)` | Move widget just below anchor, keeping its size |
+| `place_right` | `(widget, anchor, gap: i64)` | Move widget just right of anchor, keeping its size |
+| `center_in_window` | `(widget, window)` | Center widget in the window, keeping its size |
+
+```gold
+title: i64 = window.label(win, "Settings", 32, 32, 300, 32)
+name_box: i64 = window.entry(win, 0, 0, 240, 28)
+window.place_below(name_box, title, 12)
+ok: i64 = window.button(win, "OK", 0, 0, 110, 36)
+window.place_below(ok, name_box, 12)
+```
 
 Canvas example (see `examples/snake.gold` for a complete game):
 
@@ -283,4 +321,4 @@ Legacy names (`gmath`, `gstats`, `gvec2`, `gunit`, `gtensor`, `grand`, `garray`,
 
 ## Current limits
 
-`math` supplies basic 1-D numerical routines and dense matrix helpers; it provides no broadcasting, views, GPU offload, or vectorized operators. `window` layout is manual (absolute positioning) with no retained widget tree, focus traversal, or cross-platform GUI backend — Linux and macOS window calls are stubs. Path dependencies can be Gold or Rust packages; remote registries are still not implemented.
+`math` supplies basic 1-D numerical routines and dense matrix helpers; it provides no broadcasting, views, GPU offload, or vectorized operators. `window` layout is manual (absolute positioning) with no retained widget tree, focus traversal, or cross-platform GUI backend — Linux and macOS window calls are stubs. Packages can be Gold or Rust; install registry packages with `forge install <name>` (see [Forge](forge.md)) or local ones with `melt add <name> --path <dir>`.

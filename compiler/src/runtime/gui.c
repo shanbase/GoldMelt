@@ -726,6 +726,49 @@ void __gold_gui_widget_set_focus(int64_t widget) {
     }
 }
 
+int64_t __gold_gui_frame(int64_t handle, int64_t x, int64_t y, int64_t w, int64_t h) {
+    GoldWindow *gs = gold_find(handle);
+    return gold_widget(gs, L"STATIC", "", SS_ETCHEDFRAME, x, y, w, h);
+}
+
+/* Writes [x, y, width, height] of the widget relative to its parent's
+ * client area into out[0..4]. */
+void __gold_gui_widget_rect(int64_t widget, int64_t *out) {
+    HWND control = (HWND)(intptr_t)widget;
+    for (int i = 0; i < 4; i++) {
+        out[i] = 0;
+    }
+    if (!control) {
+        return;
+    }
+    RECT rect;
+    if (!GetWindowRect(control, &rect)) {
+        return;
+    }
+    HWND parent = GetParent(control);
+    POINT points[2] = {{rect.left, rect.top}, {rect.right, rect.bottom}};
+    MapWindowPoints(HWND_DESKTOP, parent ? parent : HWND_DESKTOP, points, 2);
+    out[0] = points[0].x;
+    out[1] = points[0].y;
+    out[2] = points[1].x - points[0].x;
+    out[3] = points[1].y - points[0].y;
+}
+
+/* Writes the window's client [width, height] into out[0..2]. */
+void __gold_gui_client_size(int64_t handle, int64_t *out) {
+    GoldWindow *gs = gold_find(handle);
+    out[0] = 0;
+    out[1] = 0;
+    if (!gs || !gs->hwnd) {
+        return;
+    }
+    RECT rect;
+    if (GetClientRect(gs->hwnd, &rect)) {
+        out[0] = rect.right - rect.left;
+        out[1] = rect.bottom - rect.top;
+    }
+}
+
 void __gold_sleep_ms(int64_t milliseconds) {
     if (milliseconds < 0) {
         milliseconds = 0;
@@ -927,6 +970,28 @@ void __gold_gui_widget_set_focus(int64_t widget) {
     (void)widget;
 }
 
+int64_t __gold_gui_frame(int64_t handle, int64_t x, int64_t y, int64_t w, int64_t h) {
+    (void)handle;
+    (void)x;
+    (void)y;
+    (void)w;
+    (void)h;
+    return 0;
+}
+
+void __gold_gui_widget_rect(int64_t widget, int64_t *out) {
+    (void)widget;
+    for (int i = 0; i < 4; i++) {
+        out[i] = 0;
+    }
+}
+
+void __gold_gui_client_size(int64_t handle, int64_t *out) {
+    (void)handle;
+    out[0] = 0;
+    out[1] = 0;
+}
+
 void __gold_sleep_ms(int64_t milliseconds) {
     (void)milliseconds;
     struct timeval tv;
@@ -937,12 +1002,13 @@ void __gold_sleep_ms(int64_t milliseconds) {
 
 void __gold_window_show(const char *title, const char *message, int64_t flags) {
     (void)flags;
-    fprintf(stderr, "%s: %s\n", title ? title : "", message ? message : "");
+    fprintf(stdout, "%s: %s\n", title ? title : "", message ? message : "");
+    fflush(stdout);
 }
 
 int64_t __gold_window_ask_yes_no(const char *title, const char *message) {
-    fprintf(stderr, "%s: %s [y/N] ", title ? title : "", message ? message : "");
-    fflush(stderr);
+    fprintf(stdout, "%s: %s [y/N] ", title ? title : "", message ? message : "");
+    fflush(stdout);
     int ch = getchar();
     int yes = ch == 'y' || ch == 'Y';
     while (ch != '\n' && ch != EOF) {

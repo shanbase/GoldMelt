@@ -114,6 +114,43 @@ impl Parser {
         }
     }
 
+    /// Parse the optional `elif`/`else` tail of an `if` statement. An
+    /// `elif` chain desugars into nested `if` statements in the else body.
+    fn else_chain(&mut self) -> Result<Vec<Statement>, Diagnostic> {
+        self.skip_newlines();
+        if self.at(&Kind::Elif) {
+            let span = self.advance().span;
+            let condition = self.expression(0)?;
+            self.expect(&Kind::Colon, "expected `:` after elif condition")?;
+            let then_body = self.block()?;
+            let else_body = self.else_chain()?;
+            return Ok(vec![Statement {
+                kind: StatementKind::If {
+                    condition,
+                    then_body,
+                    else_body,
+                },
+                span,
+            }]);
+        }
+        if self.consume(&Kind::Else) {
+            self.expect(&Kind::Colon, "expected `:` after else")?;
+            return self.block();
+        }
+        Ok(Vec::new())
+    }
+
+    fn compound_operator(&self) -> Option<BinaryOp> {
+        Some(match self.current().kind {
+            Kind::PlusEq => BinaryOp::Add,
+            Kind::MinusEq => BinaryOp::Subtract,
+            Kind::StarEq => BinaryOp::Multiply,
+            Kind::SlashEq => BinaryOp::Divide,
+            Kind::PercentEq => BinaryOp::Remainder,
+            _ => return None,
+        })
+    }
+
     fn block(&mut self) -> Result<Vec<Statement>, Diagnostic> {
         self.expect(&Kind::Newline, "expected a newline after `:`")?;
         self.expect(&Kind::Indent, "expected an indented block")?;
@@ -137,10 +174,18 @@ impl Parser {
     fn statement(&mut self) -> Result<Statement, Diagnostic> {
         let span = self.current().span;
         let binding = matches!(&self.current().kind, Kind::Name(_))
-            && self
-                .tokens
-                .get(self.cursor + 1)
-                .is_some_and(|token| matches!(&token.kind, Kind::Colon | Kind::Equal));
+            && self.tokens.get(self.cursor + 1).is_some_and(|token| {
+                matches!(
+                    &token.kind,
+                    Kind::Colon
+                        | Kind::Equal
+                        | Kind::PlusEq
+                        | Kind::MinusEq
+                        | Kind::StarEq
+                        | Kind::SlashEq
+                        | Kind::PercentEq
+                )
+            });
         let kind = if self.at(&Kind::Let) {
             self.advance();
             let name = self.take_name("expected variable name")?;
@@ -165,12 +210,35 @@ impl Parser {
                     annotation,
                     value: self.expression(0)?,
                 }
-            } else {
-                self.expect(&Kind::Equal, "expected `=` in assignment")?;
+            } else if self.consume(&Kind::Equal) {
                 StatementKind::Assign {
                     name,
                     value: self.expression(0)?,
                 }
+            } else if let Some(op) = self.compound_operator() {
+                // `name op= value` desugars to `name = name op value`.
+                self.advance();
+                let current = Expression {
+                    kind: ExpressionKind::Name(name.clone()),
+                    span,
+                };
+                StatementKind::Assign {
+                    name,
+                    value: Expression {
+                        kind: ExpressionKind::Binary {
+                            left: Box::new(current),
+                            op,
+                            right: Box::new(self.expression(0)?),
+                        },
+                        span,
+                    },
+                }
+            } else {
+                return Err(self.error(
+                    "E0112",
+                    "expected `=`, `:`, or a compound assignment operator such as `+=`",
+                    None,
+                ));
             }
         } else if self.consume(&Kind::Return) {
             StatementKind::Return(if self.at(&Kind::Newline) {
@@ -182,13 +250,7 @@ impl Parser {
             let condition = self.expression(0)?;
             self.expect(&Kind::Colon, "expected `:` after if condition")?;
             let then_body = self.block()?;
-            self.skip_newlines();
-            let else_body = if self.consume(&Kind::Else) {
-                self.expect(&Kind::Colon, "expected `:` after else")?;
-                self.block()?
-            } else {
-                Vec::new()
-            };
+            let else_body = self.else_chain()?;
             StatementKind::If {
                 condition,
                 then_body,
@@ -220,7 +282,31 @@ impl Parser {
             StatementKind::Continue
         } else {
             let expression = self.expression(0)?;
-            if self.consume(&Kind::Equal) {
+            if let Some(op) = self.compound_operator() {
+                self.advance();
+                let target = expression.clone();
+                let combined = Expression {
+                    kind: ExpressionKind::Binary {
+                        left: Box::new(target),
+                        op,
+                        right: Box::new(self.expression(0)?),
+                    },
+                    span,
+                };
+                if let ExpressionKind::Index { array, index } = expression.kind {
+                    StatementKind::IndexAssign {
+                        array: *array,
+                        index: *index,
+                        value: combined,
+                    }
+                } else {
+                    return Err(self.error(
+                        "E0111",
+                        "compound assignment requires a variable or array element",
+                        None,
+                    ));
+                }
+            } else if self.consume(&Kind::Equal) {
                 if let ExpressionKind::Index { array, index } = expression.kind {
                     StatementKind::IndexAssign {
                         array: *array,

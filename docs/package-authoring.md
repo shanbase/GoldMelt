@@ -131,7 +131,21 @@ By default every `[[native.function]]` is exposed under the package's import nam
 
 ## Supported dependency forms and limits
 
-This release supports local directory paths only. A dependency uses `{ path = "..." }`; remote registries, remote Git URLs, version ranges, lockfiles, and package publishing are not implemented. Gold packages must use syntax supported by the current Gold compiler; Rust packages need `rustc` (and `cargo` if they ship a `Cargo.toml`). See [the language reference](language-spec.md) for types and syntax.
+A dependency is either local — `{ path = "..." }`, resolved relative to the declaring manifest — or a registry version — `{ version = "0.1.0" }`, resolved from the project's `forge_package/<name>` directory (install it with `forge install <name>`; see [Forge](forge.md)). Gold packages must use syntax supported by the current Gold compiler; Rust packages need `rustc` (and `cargo` if they ship a `Cargo.toml`). See [the language reference](language-spec.md) for types and syntax.
+
+## Publishing to the Forge Registry
+
+The registry (<https://github.com/shanbase/forge-registry>) is an index, not a source host: it holds one `packages/<name>.toml` per package pointing at the author's own repository. To publish, keep your source in your own repo (a single package at the root, or in a subdirectory), make sure its `Gold.toml` carries the version you want to publish, and add the index file:
+
+```toml
+[package]
+name = "my_lib"
+version = "0.1.0"
+repository = "https://github.com/example/my-lib"
+description = "What it does"
+```
+
+Add `subdir = "path/in/repo"` when the package does not live at the repository root, and `ref = "v0.1.0"` to pin a git ref. For several published versions, replace `version`/`ref` with repeated `[[version]]` tables. Open a pull request against the registry repo; once merged, anyone can `forge install my_lib`.
 
 Names beginning with `__gold_` are reserved for Melt's runtime. Rust packages may call the documented runtime helpers (`__gold_str_alloc`, `__gold_array_new`, `__gold_drop`, `__gold_read_file`, `__gold_write_file`, `__gold_append_file`, `__gold_rand_*`) and the `__gold_gui_*`/`__gold_window_*` GUI entry points, but should prefer the manifest-declared API for everything else.
 

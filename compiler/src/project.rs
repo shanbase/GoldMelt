@@ -23,15 +23,37 @@ pub struct LoadedProgram {
     pub sources: Vec<SourceFile>,
     /// Native (Rust/C) libraries that must be compiled and linked.
     pub native_units: Vec<NativeUnit>,
+    /// Display names of compiled units in dependency order (packages
+    /// first, the main module last); used for build progress logging.
+    pub modules: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Manifest {
     pub root: PathBuf,
     pub name: String,
+    pub version: String,
     pub entry: PathBuf,
-    pub dependencies: HashMap<String, PathBuf>,
+    pub dependencies: HashMap<String, Dependency>,
     pub native: Option<NativeConfig>,
+}
+
+/// A `[dependencies]` entry: either a local `path` or a registry
+/// `version` resolved from the project's `forge_package/` directory.
+#[derive(Debug, Clone)]
+pub struct Dependency {
+    pub path: Option<PathBuf>,
+    pub version: Option<String>,
+}
+
+impl Dependency {
+    pub fn display(&self) -> String {
+        match (&self.path, &self.version) {
+            (Some(path), _) => path.display().to_string(),
+            (None, Some(version)) => format!("version {version}"),
+            (None, None) => String::new(),
+        }
+    }
 }
 
 /// A function exported by a native package, declared in Gold.toml.
@@ -101,6 +123,7 @@ struct ModuleInfo {
 struct Loader {
     sources: Vec<SourceFile>,
     functions: Vec<Function>,
+    modules: Vec<String>,
     loaded: HashMap<String, ModuleInfo>,
     active: HashSet<String>,
     next_module_id: usize,
@@ -128,6 +151,7 @@ pub fn load_program(source_path: &Path) -> Result<LoadedProgram, MeltError> {
     let mut loader = Loader {
         sources: Vec::new(),
         functions: Vec::new(),
+        modules: Vec::new(),
         loaded: HashMap::new(),
         active: HashSet::new(),
         next_module_id: 0,
@@ -141,6 +165,7 @@ pub fn load_program(source_path: &Path) -> Result<LoadedProgram, MeltError> {
         },
         sources: loader.sources,
         native_units: loader.native_units,
+        modules: loader.modules,
     })
 }
 
@@ -241,6 +266,10 @@ impl Loader {
             rewritten.push(function);
         }
         self.functions.extend(rewritten);
+        let display = module_display_name(&location);
+        if !self.modules.contains(&display) {
+            self.modules.push(display);
+        }
         self.active.remove(&key);
         let info = ModuleInfo { prefix };
         self.loaded.insert(key, info.clone());
@@ -303,6 +332,9 @@ impl Loader {
                 cargo_toml: native.cargo_toml.clone(),
             });
         }
+        if !self.modules.contains(&native.lib_name) {
+            self.modules.push(native.lib_name.clone());
+        }
         self.active.remove(&key);
         let info = ModuleInfo {
             prefix: location.symbol_prefix.clone(),
@@ -316,6 +348,18 @@ impl Loader {
         import: &ast::Import,
         current: &ModuleLocation,
     ) -> Result<ModuleLocation, MeltError> {
+        // Resolution order: dependencies declared in the importing
+        // package's Gold.toml, then Forge-installed packages under
+        // `forge_package/`, then the built-in standard library, then
+        // sibling modules next to the importing file.
+        if let Some(location) = self.declared_dependency(import, current)? {
+            return Ok(location);
+        }
+        if let Some(parent) = current.path.parent()
+            && let Some(package_root) = find_forge_package(&import.name, parent)
+        {
+            return self.package_location(import, package_root);
+        }
         if let Some(stdlib) = stdlib_native(&import.name) {
             return Ok(ModuleLocation {
                 path: PathBuf::from(format!("<native package {}>", stdlib.name)),
@@ -333,57 +377,6 @@ impl Loader {
                 // legacy `g*` names keep their exact original signatures.
                 symbol_prefix: import.name.clone(),
             });
-        }
-
-        if let Some(root) = &current.package_root {
-            let manifest_path = root.join(MANIFEST_FILE);
-            if manifest_path.is_file() {
-                let manifest = read_manifest(&manifest_path)?;
-                if let Some(package_root) = manifest.dependencies.get(&import.name) {
-                    let dep_manifest_path = package_root.join(MANIFEST_FILE);
-                    if dep_manifest_path.is_file() {
-                        let dep_manifest = read_manifest(&dep_manifest_path)?;
-                        if let Some(config) = &dep_manifest.native {
-                            let native = native_package(&dep_manifest, config, &import.name)
-                                .map_err(|message| {
-                                    self.render(Diagnostic {
-                                        code: "E0402",
-                                        message,
-                                        span: import.span,
-                                        help: Some(
-                                            "check the [native] table in this dependency"
-                                                .to_owned(),
-                                        ),
-                                    })
-                                })?;
-                            return Ok(ModuleLocation {
-                                path: dep_manifest_path,
-                                package_root: Some(package_root.clone()),
-                                embedded_source: None,
-                                native: Some(native),
-                                symbol_prefix: import.name.clone(),
-                            });
-                        }
-                    }
-                    let entry = package_entry(package_root).map_err(|message| {
-                        self.render(Diagnostic {
-                            code: "E0402",
-                            message,
-                            span: import.span,
-                            help: Some(
-                                "check the path and Gold.toml in this dependency".to_owned(),
-                            ),
-                        })
-                    })?;
-                    return Ok(ModuleLocation {
-                        path: entry,
-                        package_root: Some(package_root.clone()),
-                        embedded_source: None,
-                        native: None,
-                        symbol_prefix: String::new(),
-                    });
-                }
-            }
         }
 
         if let Some(parent) = current.path.parent() {
@@ -410,10 +403,103 @@ impl Loader {
             message: format!("cannot resolve imported package `{}`", import.name),
             span: import.span,
             help: Some(format!(
-                "add a path dependency with `melt add {} --path PATH`, or create a sibling {}.gold module",
-                import.name, import.name
+                "install it with `forge install {}`, add a path dependency with `melt add {} --path PATH`, or create a sibling {}.gold module",
+                import.name, import.name, import.name
             )),
         }))
+    }
+
+    /// Resolve `import` through the importing package's own Gold.toml
+    /// `[dependencies]`: a `path` entry points at a local directory, a
+    /// `version` entry points at `forge_package/<name>` under that
+    /// package's project root.
+    fn declared_dependency(
+        &self,
+        import: &ast::Import,
+        current: &ModuleLocation,
+    ) -> Result<Option<ModuleLocation>, MeltError> {
+        let Some(root) = &current.package_root else {
+            return Ok(None);
+        };
+        let manifest_path = root.join(MANIFEST_FILE);
+        if !manifest_path.is_file() {
+            return Ok(None);
+        }
+        let manifest = read_manifest(&manifest_path)?;
+        let Some(dependency) = manifest.dependencies.get(&import.name) else {
+            return Ok(None);
+        };
+        if let Some(path) = &dependency.path {
+            return self.package_location(import, path.clone()).map(Some);
+        }
+        if dependency.version.is_some() {
+            let package_root = root.join(FORGE_PACKAGE_DIR).join(&import.name);
+            if !package_root.join(MANIFEST_FILE).is_file() {
+                return Err(self.render(Diagnostic {
+                    code: "E0403",
+                    message: format!(
+                        "package `{}` is declared but not installed in {}",
+                        import.name,
+                        package_root.display()
+                    ),
+                    span: import.span,
+                    help: Some(format!("run `forge install {}`", import.name)),
+                }));
+            }
+            return self.package_location(import, package_root).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// Build the module location for a package rooted at `package_root`,
+    /// detecting native (Rust) packages from their Gold.toml.
+    fn package_location(
+        &self,
+        import: &ast::Import,
+        package_root: PathBuf,
+    ) -> Result<ModuleLocation, MeltError> {
+        let dep_manifest_path = package_root.join(MANIFEST_FILE);
+        if dep_manifest_path.is_file() {
+            let dep_manifest = read_manifest(&dep_manifest_path)?;
+            if let Some(config) = &dep_manifest.native {
+                let native =
+                    native_package(&dep_manifest, config, &import.name).map_err(|message| {
+                        self.render(Diagnostic {
+                            code: "E0402",
+                            message,
+                            span: import.span,
+                            help: Some("check the [native] table in this dependency".to_owned()),
+                        })
+                    })?;
+                return Ok(ModuleLocation {
+                    path: dep_manifest_path,
+                    package_root: Some(package_root),
+                    embedded_source: None,
+                    native: Some(native),
+                    symbol_prefix: import.name.clone(),
+                });
+            }
+        }
+        let entry = package_entry(&package_root).map_err(|message| {
+            self.render(Diagnostic {
+                code: "E0402",
+                message,
+                span: import.span,
+                help: Some(
+                    "check the path and Gold.toml in this dependency. Reinstall with `forge install "
+                        .to_owned()
+                        + &import.name
+                        + "` if it came from Forge",
+                ),
+            })
+        })?;
+        Ok(ModuleLocation {
+            path: entry,
+            package_root: Some(package_root),
+            embedded_source: None,
+            native: None,
+            symbol_prefix: String::new(),
+        })
     }
 
     fn render(&self, diagnostic: Diagnostic) -> MeltError {
@@ -534,6 +620,55 @@ fn rewrite_expression(
     Ok(())
 }
 
+fn module_display_name(location: &ModuleLocation) -> String {
+    if let Some(root) = &location.package_root {
+        let manifest_path = root.join(MANIFEST_FILE);
+        if manifest_path.is_file()
+            && let Ok(manifest) = read_manifest(&manifest_path)
+        {
+            return manifest.name;
+        }
+    }
+    location
+        .path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "main".to_owned())
+}
+
+/// Directory Forge installs packages into, relative to a project root.
+pub const FORGE_PACKAGE_DIR: &str = "forge_package";
+/// Project lockfile recording resolved registry package versions.
+pub const LOCK_FILE: &str = "forge.lock";
+
+/// Find an installed registry package `forge_package/<name>` by walking
+/// up from `start` (a directory). Used as an import resolution step so
+/// packages Forge downloaded are visible without manifest path edits,
+/// including transitive dependencies of other installed packages.
+pub fn find_forge_package(name: &str, start: &Path) -> Option<PathBuf> {
+    let start = if start.is_absolute() {
+        start.to_path_buf()
+    } else {
+        std::path::absolute(start).ok()?
+    };
+    start.ancestors().find_map(|directory| {
+        let candidate = directory.join(FORGE_PACKAGE_DIR).join(name);
+        candidate.join(MANIFEST_FILE).is_file().then_some(candidate)
+    })
+}
+
+/// The project root directory containing `start`: nearest ancestor with a
+/// Gold.toml, falling back to the start directory itself.
+pub fn project_root(start: &Path) -> PathBuf {
+    if let Some(manifest) = find_manifest(Some(start)) {
+        return manifest
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+    }
+    start.to_path_buf()
+}
+
 pub fn validate_source_extension(path: &Path) -> Result<(), MeltError> {
     match path.extension().and_then(|extension| extension.to_str()) {
         Some(extension)
@@ -611,6 +746,11 @@ fn stdlib_native(name: &str) -> Option<StdNative> {
             "window",
             include_str!("../../packages/window/Gold.toml"),
             include_str!("../../packages/window/src/lib.rs"),
+        ),
+        "json" => (
+            "json",
+            include_str!("../../packages/json/Gold.toml"),
+            include_str!("../../packages/json/src/lib.rs"),
         ),
         _ => return None,
     };
@@ -833,6 +973,11 @@ pub fn read_manifest(path: &Path) -> Result<Manifest, MeltError> {
         .get("name")
         .and_then(toml::Value::as_str)
         .ok_or_else(|| MeltError::Io(format!("{} is missing package.name", path.display())))?;
+    let version = package
+        .get("version")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("0.1.0")
+        .to_owned();
     let entry = package
         .get("entry")
         .and_then(toml::Value::as_str)
@@ -841,22 +986,33 @@ pub fn read_manifest(path: &Path) -> Result<Manifest, MeltError> {
     if let Some(table) = value.get("dependencies").and_then(toml::Value::as_table) {
         for (dependency, specification) in table {
             let dependency_path = specification
+                .get("path")
+                .and_then(toml::Value::as_str)
+                .map(|value| root.join(value));
+            let version = specification
                 .as_str()
-                .or_else(|| specification.get("path").and_then(toml::Value::as_str));
-            if let Some(dependency_path) = dependency_path {
-                dependencies.insert(dependency.clone(), root.join(dependency_path));
-            } else {
+                .or_else(|| specification.get("version").and_then(toml::Value::as_str))
+                .map(str::to_owned);
+            if dependency_path.is_none() && version.is_none() {
                 return Err(MeltError::Io(format!(
-                    "dependency `{dependency}` in {} needs a local `path`",
+                    "dependency `{dependency}` in {} needs a local `path` or a `version`",
                     path.display()
                 )));
             }
+            dependencies.insert(
+                dependency.clone(),
+                Dependency {
+                    path: dependency_path,
+                    version,
+                },
+            );
         }
     }
     let native = native_config_from_value(&value).map_err(MeltError::Io)?;
     Ok(Manifest {
         root,
         name: name.to_owned(),
+        version,
         entry: PathBuf::from(entry),
         dependencies,
         native,
@@ -914,6 +1070,10 @@ pub fn init_project(directory: &Path) -> Result<(), MeltError> {
         &source_path,
         "fn main():\n    print(\"Hello from Gold!\")\n",
     )?;
+    let gitignore = directory.join(".gitignore");
+    if !gitignore.exists() {
+        fs::write(&gitignore, ".melt/\nforge_package/\n")?;
+    }
     Ok(())
 }
 
@@ -958,6 +1118,49 @@ pub fn add_path_dependency(name: &str, dependency_path: &Path) -> Result<(), Mel
     let stored_path = relative_path(root, &absolute_dependency);
     let mut specification = toml::map::Map::new();
     specification.insert("path".to_owned(), toml::Value::String(stored_path));
+    let dependencies = value
+        .as_table_mut()
+        .expect("TOML root is a table")
+        .entry("dependencies")
+        .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+        .as_table_mut()
+        .ok_or_else(|| MeltError::Io("[dependencies] must be a TOML table".to_owned()))?;
+    dependencies.insert(name.to_owned(), toml::Value::Table(specification));
+    fs::write(
+        &manifest_path,
+        toml::to_string_pretty(&value)
+            .map_err(|error| MeltError::Io(format!("could not write Gold manifest: {error}")))?,
+    )?;
+    Ok(())
+}
+
+/// The `package.version` declared by the package rooted at `root`.
+pub fn package_version(root: &Path) -> Result<String, MeltError> {
+    Ok(read_manifest(&root.join(MANIFEST_FILE))?.version)
+}
+
+/// Record a registry version dependency in the nearest Gold.toml, e.g.
+/// `window = { version = "0.1.0" }`, resolved from `forge_package/window`.
+pub fn add_version_dependency(name: &str, version: &str) -> Result<(), MeltError> {
+    if !valid_identifier(name) {
+        return Err(MeltError::Io(format!(
+            "`{name}` is not a valid Gold package name; use letters, digits, and underscores"
+        )));
+    }
+    let manifest_path = find_manifest(None)
+        .ok_or_else(|| MeltError::Io(format!("no {MANIFEST_FILE} found; run `melt init` first")))?;
+    let text = fs::read_to_string(&manifest_path)?;
+    let mut value: toml::Value = text.parse().map_err(|error| {
+        MeltError::Io(format!(
+            "invalid Gold manifest {}: {error}",
+            manifest_path.display()
+        ))
+    })?;
+    let mut specification = toml::map::Map::new();
+    specification.insert(
+        "version".to_owned(),
+        toml::Value::String(version.to_owned()),
+    );
     let dependencies = value
         .as_table_mut()
         .expect("TOML root is a table")

@@ -19,7 +19,7 @@ Function syntax is `fn name(parameter: type, ...) -> type:`. Omit the arrow and 
 
 ## Types and variables
 
-The built-in types are `i64`, `f64`, `bool`, `str`, and `unit`, plus mutable arrays `[i64]`, `[f64]`, `[bool]`, and `[str]`. Integer literals are signed 64-bit values. Floating point literals use decimal notation. There is no implicit conversion; call `to_f64(integer)` or `to_i64(float)` to convert explicitly. `to_i64` truncates toward zero. Local bindings are mutable and can be declared with `let name = value`, `let name: type = value`, or `name: type = value`. Assign to an existing variable with `name = value`.
+The built-in types are `i64`, `f64`, `bool`, `str`, and `unit`, plus mutable arrays `[i64]`, `[f64]`, `[bool]`, and `[str]`. Integer literals are signed 64-bit values and may use `_` separators (`1_000_000`). Floating point literals use decimal notation and may add an exponent (`1.5e2`, `2e6`, `6.02e23`). There is no implicit conversion; call `to_f64(integer)` or `to_i64(float)` to convert explicitly. `to_i64` truncates toward zero. Local bindings are mutable and can be declared with `let name = value`, `let name: type = value`, or `name: type = value`. Assign to an existing variable with `name = value`.
 
 Bindings cannot shadow a name already visible in the current function scope. Variables declared in a branch or loop body are local to that block. A `for` loop variable is an `i64` and is local to its loop body.
 
@@ -27,7 +27,8 @@ Bindings cannot shadow a name already visible in the current function scope. Var
 
 - `return` returns from a unit function; `return expression` returns a value.
 - `print(expression)` writes a number, boolean, or string followed by a newline.
-- `if expression:` requires a `bool`; an optional `else:` supplies the other branch.
+- `if expression:` requires a `bool`; any number of `elif expression:` branches may follow, then an optional `else:` supplies the final branch.
+- Compound assignment `name op= value` and `values[index] op= value` (for `op` in `+`, `-`, `*`, `/`, `%`) work exactly like `name = name op value`; string `+=` concatenates like `+`. Note that in the indexed form the array and index expressions are evaluated twice.
 - `while expression:` repeats while its `bool` condition is true.
 - `break` exits the innermost `while` or `for` loop; `continue` skips to the next iteration. Both are only valid inside a loop body.
 - `for item in start..end:` iterates over integer values from `start` inclusive to `end` exclusive, increasing by one. Both bounds are evaluated once before the loop.
@@ -60,7 +61,7 @@ Literals include integers, floating-point values, booleans, and double-quoted st
 
 Precedence from low to high is `or`, `and`, equality, comparison, addition/subtraction, multiplication/division/remainder, then unary. Binary operators associate left to right. `and` and `or` eagerly evaluate both operands. Integer division truncates toward zero. String comparison is case-sensitive and compares UTF-8 text.
 
-Strings support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes. Concatenation allocates a new owned string.
+Strings support `\\n`, `\\r`, `\\t`, `\\0`, `\\\\`, and `\\"` escapes. Any other escape sequence is a lexer error. Concatenation allocates a new owned string.
 
 ## Ownership quick reference
 

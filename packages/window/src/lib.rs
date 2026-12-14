@@ -34,6 +34,9 @@ extern "C" {
     fn __gold_gui_widget_set_text(widget: i64, text: *const c_char);
     fn __gold_gui_widget_set_enabled(widget: i64, enabled: i64);
     fn __gold_gui_widget_set_focus(widget: i64);
+    fn __gold_gui_frame(window: i64, x: i64, y: i64, width: i64, height: i64) -> i64;
+    fn __gold_gui_widget_rect(widget: i64, out: *mut i64);
+    fn __gold_gui_client_size(window: i64, out: *mut i64);
 }
 
 #[inline]
@@ -140,6 +143,96 @@ fn widget_set_enabled_impl(widget: i64, enabled: i64) {
 }
 fn widget_focus_impl(widget: i64) {
     unsafe { __gold_gui_widget_set_focus(widget) }
+}
+fn frame_impl(window: i64, x: i64, y: i64, width: i64, height: i64) -> i64 {
+    unsafe { __gold_gui_frame(window, x, y, width, height) }
+}
+
+// Geometry and layout ---------------------------------------------------------
+// Rectangles are [x, y, width, height] in the parent window's client area.
+// The place_* helpers stack widgets relative to other widgets so layout
+// code reads top-to-bottom instead of tracking absolute coordinates:
+
+fn rect_of(widget: i64) -> [i64; 4] {
+    let mut out = [0i64; 4];
+    unsafe { __gold_gui_widget_rect(widget, out.as_mut_ptr()) };
+    out
+}
+
+fn widget_x_impl(widget: i64) -> i64 {
+    rect_of(widget)[0]
+}
+fn widget_y_impl(widget: i64) -> i64 {
+    rect_of(widget)[1]
+}
+fn widget_width_impl(widget: i64) -> i64 {
+    rect_of(widget)[2]
+}
+fn widget_height_impl(widget: i64) -> i64 {
+    rect_of(widget)[3]
+}
+
+fn client_size_of(window: i64) -> [i64; 2] {
+    let mut out = [0i64; 2];
+    unsafe { __gold_gui_client_size(window, out.as_mut_ptr()) };
+    out
+}
+
+fn window_width_impl(window: i64) -> i64 {
+    client_size_of(window)[0]
+}
+fn window_height_impl(window: i64) -> i64 {
+    client_size_of(window)[1]
+}
+
+/// Move `widget` to just below `anchor`, keeping its size, with `gap`
+/// pixels between them.
+fn place_below_impl(widget: i64, anchor: i64, gap: i64) {
+    let anchor_rect = rect_of(anchor);
+    let rect = rect_of(widget);
+    unsafe {
+        __gold_gui_widget_move(
+            widget,
+            anchor_rect[0],
+            anchor_rect[1] + anchor_rect[3] + gap,
+            rect[2],
+            rect[3],
+        )
+    };
+}
+
+/// Move `widget` to just right of `anchor`, keeping its size, with `gap`
+/// pixels between them.
+fn place_right_impl(widget: i64, anchor: i64, gap: i64) {
+    let anchor_rect = rect_of(anchor);
+    let rect = rect_of(widget);
+    unsafe {
+        __gold_gui_widget_move(
+            widget,
+            anchor_rect[0] + anchor_rect[2] + gap,
+            anchor_rect[1],
+            rect[2],
+            rect[3],
+        )
+    };
+}
+
+/// Center `widget` in `window`, keeping its size. No-op when the window
+/// size is unknown (non-Windows stub platforms).
+fn center_in_window_impl(widget: i64, window: i64) {
+    let size = client_size_of(window);
+    let rect = rect_of(widget);
+    if size[0] > 0 && size[1] > 0 {
+        unsafe {
+            __gold_gui_widget_move(
+                widget,
+                (size[0] - rect[2]) / 2,
+                (size[1] - rect[3]) / 2,
+                rect[2],
+                rect[3],
+            )
+        };
+    }
 }
 
 // Constant helpers ------------------------------------------------------------
@@ -317,6 +410,16 @@ export! {
     window__widget_set_text = widget_set_text_impl (widget: i64, text: *const c_char) -> ();
     window__widget_set_enabled = widget_set_enabled_impl (widget: i64, enabled: i64) -> ();
     window__widget_focus = widget_focus_impl (widget: i64) -> ();
+    window__frame = frame_impl (window: i64, x: i64, y: i64, width: i64, height: i64) -> i64;
+    window__widget_x = widget_x_impl (widget: i64) -> i64;
+    window__widget_y = widget_y_impl (widget: i64) -> i64;
+    window__widget_width = widget_width_impl (widget: i64) -> i64;
+    window__widget_height = widget_height_impl (widget: i64) -> i64;
+    window__window_width = window_width_impl (window: i64) -> i64;
+    window__window_height = window_height_impl (window: i64) -> i64;
+    window__place_below = place_below_impl (widget: i64, anchor: i64, gap: i64) -> ();
+    window__place_right = place_right_impl (widget: i64, anchor: i64, gap: i64) -> ();
+    window__center_in_window = center_in_window_impl (widget: i64, window: i64) -> ();
     // gwindow aliases
     gwindow__show_message = show_message_impl (title: *const c_char, message: *const c_char) -> ();
     gwindow__show_info = show_info_impl (title: *const c_char, message: *const c_char) -> ();
@@ -377,4 +480,14 @@ export! {
     gwindow__widget_set_text = widget_set_text_impl (widget: i64, text: *const c_char) -> ();
     gwindow__widget_set_enabled = widget_set_enabled_impl (widget: i64, enabled: i64) -> ();
     gwindow__widget_focus = widget_focus_impl (widget: i64) -> ();
+    gwindow__frame = frame_impl (window: i64, x: i64, y: i64, width: i64, height: i64) -> i64;
+    gwindow__widget_x = widget_x_impl (widget: i64) -> i64;
+    gwindow__widget_y = widget_y_impl (widget: i64) -> i64;
+    gwindow__widget_width = widget_width_impl (widget: i64) -> i64;
+    gwindow__widget_height = widget_height_impl (widget: i64) -> i64;
+    gwindow__window_width = window_width_impl (window: i64) -> i64;
+    gwindow__window_height = window_height_impl (window: i64) -> i64;
+    gwindow__place_below = place_below_impl (widget: i64, anchor: i64, gap: i64) -> ();
+    gwindow__place_right = place_right_impl (widget: i64, anchor: i64, gap: i64) -> ();
+    gwindow__center_in_window = center_in_window_impl (widget: i64, window: i64) -> ();
 }

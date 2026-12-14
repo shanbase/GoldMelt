@@ -14,11 +14,11 @@ Add a local path dependency to the nearest `Gold.toml`. The directory must conta
 
 Load modules and dependencies, parse, and type-check without invoking Clang or producing an executable. If `SOURCE` is omitted, use `package.entry` from the nearest `Gold.toml` in the current directory tree.
 
-## `melt build [SOURCE] [--release] [-o PATH]`
+## `melt build [SOURCE] [--release] [-o PATH] [-v] [-q]`
 
 Check and compile Gold source to a native executable. `--release` enables Clang `-O2`; the default uses `-O0 -g`. `-o` or `--output` sets the executable path. By default, Melt writes the executable and textual LLVM IR to `.melt/build/`.
 
-Build output reports source and function counts, each compilation stage, Clang version, elapsed time, and artifact paths. On a Clang failure, Melt prints the executed compiler command, exit status, and Clang output.
+`melt build` prints one `Compiling <package>` line per compiled unit (dependencies first, the main module last) and a final `Finished in <seconds>s`, measured from the start of the build, on stderr. Add `--verbose` (`-v`) for source/function counts, native library paths, the Clang version, and artifact paths; `-q`/`--quiet` suppresses progress entirely. On a Clang failure, Melt prints the executed compiler command, exit status, and Clang output.
 
 ## `melt run [SOURCE_OR_EXECUTABLE]`
 
@@ -26,6 +26,7 @@ Compile and run a `.gold` or `.gld` source file. With no argument, use the proje
 
 - `--release` compiles with `-O2` instead of the default `-O0 -g` debug build.
 - `-q` / `--quiet` suppresses compiler progress output so only the program's own output is shown.
+- `-v` / `--verbose` adds compilation details (counts, tool versions, artifact paths) to stderr.
 
 ## `melt clean`
 
@@ -34,3 +35,7 @@ Remove `.melt/` in the current working directory, including generated LLVM IR an
 ## Project discovery
 
 When a command needs a project and no explicit source was provided, Melt searches the current directory and its parents for `Gold.toml`. `package.entry` is relative to that manifest. For an explicitly supplied source file, Melt also looks for the nearest parent manifest so its dependencies are available.
+
+## Packages from Forge
+
+`forge install <name>` downloads a package into `forge_package/<name>`, records a `version` dependency in `Gold.toml`, and writes `forge.lock`. Melt then resolves that import from `forge_package/` for both `run` and `build` — only imported packages are compiled. See [Forge](forge.md).
