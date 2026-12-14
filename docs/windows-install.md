@@ -27,9 +27,9 @@ New-Item -ItemType Directory -Force dist | Out-Null
 Copy-Item target/release/melt.exe dist/melt.exe
 Copy-Item target/release/forge.exe dist/forge.exe
 Push-Location vscode-gold
-npx --yes @vscode/vsce package --out "../dist/gold-language-0.4.2.vsix"
+npx --yes @vscode/vsce package --out "../dist/gold-language-0.4.3.vsix"
 Pop-Location
-iscc.exe "/DAppVersion=0.4.2" "/DStageDir=$((Resolve-Path dist).Path)" installer/GoldMelt.iss
+iscc.exe "/DAppVersion=0.4.3" "/DStageDir=$((Resolve-Path dist).Path)" installer/GoldMelt.iss
 ```
 
-The Windows release workflow runs these packaging steps on a Windows runner. Pushing a version tag such as `v0.4.2` builds and publishes the installer, portable archive, VSIX, and SHA-256 checksums to the GitHub release. A manual workflow run uploads the same files as a downloadable Actions artifact.
+The Windows release workflow runs these packaging steps on a Windows runner. Pushing a version tag such as `v0.4.3` builds and publishes the installer, portable archive, VSIX, and SHA-256 checksums to the GitHub release. A manual workflow run uploads the same files as a downloadable Actions artifact.

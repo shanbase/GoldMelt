@@ -1,5 +1,11 @@
 # Gold and Melt implementation plan
 
+## 0.4.3 release
+
+- Ship `melt lsp` and the languageclient-based VS Code extension.
+- Fix GUI canvas rendering (screen-DC bitmap, explicit text length, invalidate on present) and add window file dialogs (window 0.2.0, comdlg32 linked).
+- Keep all build artifacts under `.melt/build/`; `melt clean` removes only that subdirectory and preserves other `.melt/` state.
+
 ## 0.4.2 release
 
 - Prioritize the active GoldMelt installation on `PATH` so `melt --version` resolves to the installed release even when older Melt copies remain.

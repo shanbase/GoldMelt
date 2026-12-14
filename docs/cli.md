@@ -38,7 +38,7 @@ Compile and run a `.gold` or `.gld` source file. With no argument, use the proje
 
 ## `melt clean`
 
-Remove `.melt/` in the current working directory, including generated LLVM IR and native build outputs.
+Remove `.melt/build/` under the nearest project root (or the current directory when there is no project), including generated LLVM IR and native build outputs. Other contents of `.melt/` are preserved — that directory is Melt's per-project state root, and `build/` is only its artifact subdirectory.
 
 ## Project discovery
 

@@ -682,3 +682,56 @@ fn forge_install_from_registry_then_missing_diagnostic_then_reinstall() {
     fs::remove_dir_all(dir).unwrap();
     fs::remove_dir_all(registry.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn melt_build_uses_melt_build_dir_and_clean_preserves_other_state() {
+    let dir = temporary_dir();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    let init = Command::new(compiler)
+        .args(["init", dir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    let build = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("build")
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let exe_name = if cfg!(windows) { "main.exe" } else { "main" };
+    let built = dir.join(".melt/build").join(exe_name);
+    assert!(
+        built.exists(),
+        "expected build artifact at {}",
+        built.display()
+    );
+    assert!(dir.join(".melt/build/main.ll").exists());
+
+    fs::write(dir.join(".melt/state.txt"), "keep me").unwrap();
+    let clean = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("clean")
+        .output()
+        .unwrap();
+    assert!(
+        clean.status.success(),
+        "{}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    assert!(!dir.join(".melt/build").exists());
+    assert_eq!(
+        fs::read_to_string(dir.join(".melt/state.txt")).unwrap(),
+        "keep me"
+    );
+
+    fs::remove_dir_all(dir).unwrap();
+}

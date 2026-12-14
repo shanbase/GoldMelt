@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3
+
+- Added `melt lsp`, a stdio Language Server (completion, hover, definition, signature help, document symbols, diagnostics), and switched the VS Code extension to a `vscode-languageclient` client that launches it.
+- Fixed GUI canvas rendering: the double-buffer bitmap is now created from a screen DC (it was monochrome, so fills dithered and text vanished), canvas text draws with an explicit length, and `present` invalidates the window so updates appear while focused.
+- Added `window.open_file_dialog` and `window.save_file_dialog` (native Explorer dialogs; window package 0.2.0) and linked `comdlg32` on Windows.
+- `melt clean` now removes only `.melt/build/`, preserving other state under `.melt/`. Build artifacts always live in `.melt/build/`.
+
 ## 0.4.2
 
 - Put the GoldMelt install directory first on the user's `PATH`, so it wins over older Melt copies.

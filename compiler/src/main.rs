@@ -171,11 +171,12 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             let directory = project::find_manifest(Some(&start))
                 .and_then(|manifest| manifest.parent().map(Path::to_path_buf))
                 .unwrap_or(start)
-                .join(".melt");
+                .join(".melt")
+                .join("build");
             if directory.exists() {
                 fs::remove_dir_all(directory)?;
             }
-            println!("Cleaned .melt");
+            println!("Cleaned .melt/build");
         }
         Some(Commands::Lsp) => melt::lsp::run().map_err(diagnostics::MeltError::Io)?,
         None => Cli::command()
