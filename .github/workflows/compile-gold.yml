@@ -27,7 +27,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Clang on Linux
         if: runner.os == 'Linux'
@@ -95,7 +95,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '& ".\dist\$env:PROGRAM_NAME.exe"'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: inputs.upload_executable
         with:
           name: gold-program-${{ matrix.os }}

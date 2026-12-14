@@ -15,11 +15,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -58,8 +58,16 @@ jobs:
       - name: Build setup.exe
         shell: pwsh
         run: |
-          $iscc = Join-Path $env:ProgramFiles 'Inno Setup 6\\ISCC.exe'
-          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (!$iscc) {
+            $candidates = @(
+              (Join-Path (Join-Path $env:ProgramFiles 'Inno Setup 6') 'ISCC.exe'),
+              (Join-Path (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6') 'ISCC.exe'),
+              (Join-Path (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6') 'ISCC.exe')
+            )
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (!$iscc -or !(Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler not found at $iscc" }
           $stage = (Resolve-Path dist).Path
           & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DStageDir=$stage" installer/GoldMelt.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
@@ -74,7 +82,7 @@ jobs:
           } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: GoldMelt-Windows-${{ steps.version.outputs.version }}
           path: dist/*
@@ -83,7 +91,7 @@ jobs:
 
       - name: Publish GitHub release
         if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: GoldMelt ${{ steps.version.outputs.version }}
           generate_release_notes: true
