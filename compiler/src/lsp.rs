@@ -353,25 +353,24 @@ fn hover(params: &Value, documents: &HashMap<String, Document>) -> Value {
     let Some(word) = word_at(&doc.text, &params["position"]) else {
         return Value::Null;
     };
-    if let Ok(program) = parse(&doc.text) {
-        if let Some(function) = program
+    if let Ok(program) = parse(&doc.text)
+        && let Some(function) = program
             .functions
             .iter()
             .find(|function| function.name == word)
-        {
-            let signature = format!(
-                "fn {}({}) -> {}",
-                function.name,
-                function
-                    .parameters
-                    .iter()
-                    .map(|param| format!("{}: {}", param.name, param.ty.source_name()))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                function.return_type.source_name()
-            );
-            return json!({"contents":{"kind":"markdown","value":format!("```gold\n{signature}\n```")}});
-        }
+    {
+        let signature = format!(
+            "fn {}({}) -> {}",
+            function.name,
+            function
+                .parameters
+                .iter()
+                .map(|param| format!("{}: {}", param.name, param.ty.source_name()))
+                .collect::<Vec<_>>()
+                .join(", "),
+            function.return_type.source_name()
+        );
+        return json!({"contents":{"kind":"markdown","value":format!("```gold\n{signature}\n```")}});
     }
     if let Some(path) = file_uri_to_path(&doc_uri)
         && let Ok(loaded) = crate::project::load_program(&path)
