@@ -281,7 +281,7 @@ Canvas example (see `examples/snake.gold` for a complete game):
 ```gold
 import window
 
-fn main():
+def main():
     win: i64 = window.open_window("Demo", 640, 480)
     events: [i64] = new_i64(8)
     while window.window_is_open(win):
@@ -307,7 +307,7 @@ import time
 import term
 import window
 
-fn main():
+def main():
     term.say("Gold statistics")
     print(math.abs_i64(-9))
     print(math.mean2(3.0, 9.0))
@@ -321,4 +321,4 @@ Legacy names (`gmath`, `gstats`, `gvec2`, `gunit`, `gtensor`, `grand`, `garray`,
 
 ## Current limits
 
-`math` supplies basic 1-D numerical routines and dense matrix helpers; it provides no broadcasting, views, GPU offload, or vectorized operators. `window` layout is manual (absolute positioning) with no retained widget tree, focus traversal, or cross-platform GUI backend — Linux and macOS window calls are stubs. Packages can be Gold or Rust; install registry packages with `forge install <name>` (see [Forge](forge.md)) or local ones with `melt add <name> --path <dir>`.
+`math` supplies basic 1-D numerical routines and dense matrix helpers; it provides no broadcasting, views, GPU offload, or vectorized operators. `window` layout is manual (absolute positioning) with no retained widget tree, focus traversal, or cross-platform GUI backend — Linux and macOS window calls are stubs. Packages can be Gold or Rust; install registry packages with `forge install <name>` (see [Forge](forge.md)) or share them across projects with `forge install <name> --user`. Add a local package with `melt add <dir>`.

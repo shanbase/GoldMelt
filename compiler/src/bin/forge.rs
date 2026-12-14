@@ -3,17 +3,18 @@
 //! Forge downloads packages from the official Forge Registry index
 //! (<https://github.com/shanbase/forge-registry>) into a project's
 //! `forge_package/<name>` directory, records the resolution in
-//! `forge.lock`, and registers a version dependency in `Gold.toml`.
+//! `forge.lock`, and registers a version dependency in `Gold.toml`. Use
+//! `--user` to install into the per-user package store instead.
 //! Melt resolves `import <name>` against `forge_package/` automatically,
 //! so an installed package participates in compilation on the next
 //! `melt run` / `melt build` with no further configuration.
 //!
 //! Commands:
-//!   forge install <name>[@<version>] [--git URL | --path DIR] [--force]
+//!   forge install <name>[@<version>] [--git URL | --path DIR] [--force] [--user]
 //!   forge add <name>[@<version>]          (alias for install)
-//!   forge remove <name>
-//!   forge list
-//!   forge info <name>
+//!   forge remove <name> [--user]
+//!   forge list [--user]
+//!   forge info <name> [--user]
 //!   forge search <query>
 //!   forge update [name]
 //!   forge registry
@@ -39,8 +40,8 @@ const DEFAULT_REGISTRY: &str = "https://github.com/shanbase/forge-registry.git";
 #[command(
     name = "forge",
     version,
-    about = "The Gold package manager: install packages into forge_package/",
-    after_help = "Installed packages live in ./forge_package/<name> and are recorded in Gold.toml and forge.lock. Melt picks them up automatically."
+    about = "The Gold package manager: install project or user packages",
+    after_help = "Project packages live in ./forge_package/<name>. Use --user to share packages from ~/.gold/forge_package; set MELT_USERSPACE to change that root."
 )]
 struct Cli {
     /// Forge Registry index repository URL (or local path).
@@ -65,6 +66,9 @@ enum Commands {
         /// Re-download even if the same version is already installed.
         #[arg(long)]
         force: bool,
+        /// Install into the optional user package store instead of this project.
+        #[arg(long)]
+        user: bool,
     },
     /// Alias for `install` (kept for compatibility with older projects).
     Add {
@@ -76,18 +80,31 @@ enum Commands {
         path: Option<PathBuf>,
         #[arg(long)]
         force: bool,
+        /// Install into the optional user package store instead of this project.
+        #[arg(long)]
+        user: bool,
     },
     /// Remove a package's files, lock entry, and manifest dependency.
     Remove {
         /// Package name to remove.
         name: String,
+        /// Remove from the optional user package store.
+        #[arg(long)]
+        user: bool,
     },
     /// List installed packages and declared dependencies.
-    List,
+    List {
+        /// List packages in the optional user package store.
+        #[arg(long)]
+        user: bool,
+    },
     /// Show information about an installed or registry package.
     Info {
         /// Package name.
         name: String,
+        /// Look in the optional user package store.
+        #[arg(long)]
+        user: bool,
     },
     /// Search the registry index by name.
     Search {
@@ -98,6 +115,9 @@ enum Commands {
     Update {
         /// Package to update; defaults to every locked package.
         name: Option<String>,
+        /// Update packages in the optional user package store.
+        #[arg(long)]
+        user: bool,
     },
     /// Print the registry URL in use.
     Registry,
@@ -124,15 +144,20 @@ fn run(cli: Cli) -> Result<(), MeltError> {
             git,
             path,
             force,
+            user,
         }
         | Commands::Add {
             name,
             git,
             path,
             force,
+            user,
         } => {
             let (name, version) = split_name_version(&name);
-            let root = project_root();
+            let root = operation_root(user)?;
+            if user {
+                fs::create_dir_all(&root)?;
+            }
             let mut state = InstallState {
                 registry: &registry,
                 root: &root,
@@ -147,9 +172,9 @@ fn run(cli: Cli) -> Result<(), MeltError> {
                 force,
             )?;
             write_lock(&root, &state.entries)?;
-            if find_manifest_path(&root).is_some() {
+            if !user && find_manifest_path(&root).is_some() {
                 project::add_version_dependency(&name, &entry.version)?;
-            } else {
+            } else if !user {
                 eprintln!(
                     "note: no {} found; run `melt init` to create a project that uses `{name}`",
                     project::MANIFEST_FILE
@@ -162,10 +187,12 @@ fn run(cli: Cli) -> Result<(), MeltError> {
                 forge_dir(&root, &entry.name).display()
             );
         }
-        Commands::Remove { name } => {
-            let root = project_root();
+        Commands::Remove { name, user } => {
+            let root = operation_root(user)?;
             let mut removed = false;
-            if find_manifest_path(&root).is_some() && project::remove_path_dependency(&name).is_ok()
+            if !user
+                && find_manifest_path(&root).is_some()
+                && project::remove_path_dependency(&name).is_ok()
             {
                 removed = true;
             }
@@ -189,8 +216,8 @@ fn run(cli: Cli) -> Result<(), MeltError> {
             }
             println!("Removed `{name}` from {}", root.display());
         }
-        Commands::List => {
-            let root = project_root();
+        Commands::List { user } => {
+            let root = operation_root(user)?;
             let entries = read_lock(&root);
             let mut installed: BTreeMap<String, String> = BTreeMap::new();
             for entry in &entries {
@@ -217,7 +244,7 @@ fn run(cli: Cli) -> Result<(), MeltError> {
                     println!("{name} {version}");
                 }
             }
-            if let Some(manifest_path) = find_manifest_path(&root) {
+            if !user && let Some(manifest_path) = find_manifest_path(&root) {
                 let manifest = project::read_manifest(&manifest_path)?;
                 let mut declared: Vec<_> = manifest.dependencies.keys().collect();
                 declared.sort();
@@ -228,8 +255,8 @@ fn run(cli: Cli) -> Result<(), MeltError> {
                 }
             }
         }
-        Commands::Info { name } => {
-            let root = project_root();
+        Commands::Info { name, user } => {
+            let root = operation_root(user)?;
             if let Some(entry) = read_lock(&root)
                 .into_iter()
                 .find(|entry| entry.name == name)
@@ -293,8 +320,8 @@ fn run(cli: Cli) -> Result<(), MeltError> {
             }
             let _ = fs::remove_dir_all(&index);
         }
-        Commands::Update { name } => {
-            let root = project_root();
+        Commands::Update { name, user } => {
+            let root = operation_root(user)?;
             let locked = read_lock(&root);
             let names: Vec<String> = match &name {
                 Some(name) => vec![name.clone()],
@@ -312,7 +339,7 @@ fn run(cli: Cli) -> Result<(), MeltError> {
             };
             for target in &names {
                 let entry = state.install(target, None, None, None, true)?;
-                if find_manifest_path(&root).is_some() {
+                if !user && find_manifest_path(&root).is_some() {
                     project::add_version_dependency(target, &entry.version)?;
                 }
                 println!("Updated `{}` to {}", entry.name, entry.version);
@@ -736,6 +763,14 @@ fn project_root() -> PathBuf {
         return manifest.parent().map(Path::to_path_buf).unwrap_or(cwd);
     }
     cwd
+}
+
+fn operation_root(user: bool) -> Result<PathBuf, MeltError> {
+    if user {
+        project::user_space_root().map_err(MeltError::Io)
+    } else {
+        Ok(project_root())
+    }
 }
 
 fn find_manifest_path(root: &Path) -> Option<PathBuf> {

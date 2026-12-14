@@ -6,7 +6,7 @@ import time
 #   0 length, 1 food cell, 2 dir_x, 3 dir_y, 4 pending_x, 5 pending_y,
 #   6 score, 7 dead flag. Cell id = y * cols + x.
 
-fn random_food(body: [i64], meta: [i64], cols: i64, rows: i64) -> i64:
+def random_food(body: [i64], meta: [i64], cols: i64, rows: i64) -> i64:
     total: i64 = cols * rows
     length: i64 = meta[0]
     while true:
@@ -21,7 +21,7 @@ fn random_food(body: [i64], meta: [i64], cols: i64, rows: i64) -> i64:
             return cell
     return 0
 
-fn reset_game(body: [i64], meta: [i64], cols: i64, rows: i64):
+def reset_game(body: [i64], meta: [i64], cols: i64, rows: i64):
     for i in 0..len(body):
         body[i] = -1
     cx: i64 = cols / 2
@@ -39,7 +39,7 @@ fn reset_game(body: [i64], meta: [i64], cols: i64, rows: i64):
     meta[7] = 0
     meta[1] = random_food(body, meta, cols, rows)
 
-fn set_direction(meta: [i64], nx: i64, ny: i64):
+def set_direction(meta: [i64], nx: i64, ny: i64):
     cx: i64 = meta[2]
     cy: i64 = meta[3]
     px: i64 = meta[4]
@@ -60,7 +60,7 @@ fn set_direction(meta: [i64], nx: i64, ny: i64):
     meta[4] = nx
     meta[5] = ny
 
-fn snake_step(body: [i64], meta: [i64], cols: i64, rows: i64):
+def snake_step(body: [i64], meta: [i64], cols: i64, rows: i64):
     if meta[4] != 0 or meta[5] != 0:
         meta[2] = meta[4]
         meta[3] = meta[5]
@@ -100,7 +100,7 @@ fn snake_step(body: [i64], meta: [i64], cols: i64, rows: i64):
     if ate:
         meta[1] = random_food(body, meta, cols, rows)
 
-fn draw_game(win: i64, body: [i64], meta: [i64], cols: i64, rows: i64, cell: i64, hud: i64):
+def draw_game(win: i64, body: [i64], meta: [i64], cols: i64, rows: i64, cell: i64, hud: i64):
     width: i64 = cols * cell
     window.clear(win, window.rgb(15, 15, 24))
     # Header bar with title and score.
@@ -181,7 +181,7 @@ fn draw_game(win: i64, body: [i64], meta: [i64], cols: i64, rows: i64, cell: i64
         hint_color: i64 = window.rgb(150, 150, 175)
         window.draw_text(win, width / 2 - 105, hint_y, "Arrows or WASD move", hint_color, 14)
 
-fn main():
+def main():
     cell: i64 = 24
     cols: i64 = 26
     rows: i64 = 16

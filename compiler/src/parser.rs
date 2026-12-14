@@ -46,7 +46,7 @@ impl Parser {
         let start = self
             .expect(
                 &Kind::Fn,
-                "expected a function declaration beginning with `fn`",
+                "expected a function declaration beginning with `def` or `fn`",
             )?
             .span;
         let name = self.take_name("expected function name")?;

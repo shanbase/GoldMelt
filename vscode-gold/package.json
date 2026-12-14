@@ -1,16 +1,64 @@
 {
   "name": "gold-language",
   "displayName": "Gold Language",
-  "description": "TextMate syntax highlighting for the Gold programming language.",
-  "version": "0.1.0",
-  "publisher": "goldmelt-local",
-  "engines": {
-    "vscode": "^1.75.0"
+  "description": "Local language support and IntelliSense for the Gold programming language.",
+  "version": "0.4.0",
+  "publisher": "goldmelt",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shanbase/GoldMelt.git",
+    "directory": "vscode-gold"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Linters"
+  ],
+  "main": "./extension.js",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "activationEvents": [
+    "onLanguage:gold"
   ],
   "contributes": {
+    "configuration": {
+      "title": "Gold",
+      "properties": {
+        "gold.meltPath": {
+          "type": "string",
+          "default": "melt",
+          "description": "Path to the local Melt executable. Melt runs on this computer and checks Gold files as you edit."
+        },
+        "gold.userSpace": {
+          "type": "string",
+          "default": "",
+          "description": "Optional user package store root, passed to Melt as MELT_USERSPACE. Leave blank to use the environment variable or ~/.gold."
+        },
+        "gold.diagnosticsOnType": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `melt check` after edits and show compiler diagnostics in the editor."
+        },
+        "gold.diagnosticDelay": {
+          "type": "number",
+          "default": 450,
+          "minimum": 100,
+          "maximum": 3000,
+          "description": "Delay in milliseconds before checking an edited Gold file."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "gold.checkFile",
+        "title": "Gold: Check File"
+      },
+      {
+        "command": "gold.restartIntelliSense",
+        "title": "Gold: Restart IntelliSense"
+      }
+    ],
     "languages": [
       {
         "id": "gold",
@@ -21,7 +69,8 @@
         "extensions": [
           ".gld",
           ".gold"
-        ]
+        ],
+        "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
@@ -31,5 +80,12 @@
         "path": "./syntaxes/gold.tmLanguage.json"
       }
     ]
-  }
+  },
+  "files": [
+    "extension.js",
+    "language-configuration.json",
+    "syntaxes/**",
+    "README.md",
+    "LICENSE"
+  ]
 }

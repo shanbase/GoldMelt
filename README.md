@@ -26,6 +26,8 @@ melt run .melt/build/hello.exe
 
 `melt build` prints module loading, type checking, LLVM generation, Clang version, elapsed time, and the executable and LLVM IR paths. Add `--release` for Clang's `-O2` optimization. Use `-o PATH` to choose the executable path.
 
+On Windows, install the released setup package from [GoldMelt releases](https://github.com/shanbase/GoldMelt/releases). The per-user installer adds `melt` and `forge` to your user `PATH` and can install the Gold VS Code extension. Building native programs still requires a local Clang/LLVM 16 or newer installation. The VS Code extension provides local completions, hover help, signature help, navigation, and compiler diagnostics; Gold source stays on your computer.
+
 ## Gold project and packages
 
 `melt init` creates `Gold.toml` and `src/main.gold`. `melt build`, `melt check`, and `melt run` without a source argument use the manifest entry point.
@@ -40,32 +42,32 @@ entry = "src/main.gold"
 my_math = { path = "../my-math" }
 ```
 
-Add a local package using `melt add NAME --path PATH`. A Gold package directory contains `Gold.toml` and `src/lib.gold`; a Rust package contains `Gold.toml` with a `[native]` table and `src/lib.rs`. Dependencies can themselves import other packages declared in their manifest. Paths are relative to the manifest that declares them. Package functions are linked into the consuming program; no package runtime is needed.
+Add a local package using `melt add PATH`; Melt reads its import name from `Gold.toml`. Use `--as NAME` to choose a different import name. The explicit `melt add NAME --path PATH` form remains supported. A Gold package directory contains `Gold.toml` and `src/lib.gold`; a Rust package contains `Gold.toml` with a `[native]` table and `src/lib.rs`. Dependencies can themselves import other packages declared in their manifest. Paths are relative to the manifest that declares them. Package functions are linked into the consuming program; no package runtime is needed.
 
 ```gold
 import math
 import text
 
-fn main():
+def main():
     distance: i64 = math.abs_i64(-12)
     print(distance)
     print(math.mean2(10.0, 14.0))
 ```
 
-The compiler includes `math`, `text`, `nn`, `file`, `time`, `term`, and `window` as first-party packages, implemented in Rust under [`packages/`](packages/). They can be imported without adding a dependency; their APIs are in [the package catalog](docs/packages.md). The legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases with their original function sets. On Windows, `window` opens native windows with canvas drawing and label/button/entry widgets plus message dialogs; on other systems it uses the terminal. External packages come from local paths (`melt add`) or from the Forge Registry: `forge install window` downloads the package into the project's `forge_package/` directory, records it in `Gold.toml` and `forge.lock`, and Melt compiles it with the program. See [Forge](forge.md).
+The compiler includes `math`, `text`, `nn`, `file`, `time`, `term`, and `window` as first-party packages, implemented in Rust under [`packages/`](packages/). They can be imported without adding a dependency; their APIs are in [the package catalog](docs/packages.md). The legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases with their original function sets. On Windows, `window` opens native windows with canvas drawing and label/button/entry widgets plus message dialogs; on other systems it uses the terminal. External packages come from local paths (`melt add`) or from the Forge Registry: `forge install window` adds a project dependency, while `forge install --user window` makes it available to your projects from the user package store. See [Forge](docs/forge.md).
 
 ## Language
 
-Gold currently supports `i64`, `f64`, `bool`, `str`, `unit`, and mutable arrays of those value types except `unit`; typed and inferred mutable local variables; array indexing and bounds checks; assignments; functions and recursive calls; explicit numeric conversions; arithmetic and comparisons; `and`, `or`, and `not`; `if`/`else`; `while`; half-open integer `for value in start..end` loops; calls; `return`; and `print`. Strings support `+`, `==`, and `!=` in addition to `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes.
+Gold currently supports `i64`, `f64`, `bool`, `str`, `unit`, and mutable arrays of those value types except `unit`; typed and inferred mutable local variables; array indexing and bounds checks; assignments; functions declared with Python-style `def` (or the compatible `fn` spelling); recursive calls; explicit numeric conversions; arithmetic and comparisons; short-circuiting `and` and `or`; `not`; `if`/`elif`/`else`; `while`; half-open integer `for value in start..end` loops; calls; `return`; and `print`. Boolean literals accept `True`/`False` and `true`/`false`. Strings support `+`, `==`, and `!=` in addition to `\\n`, `\\r`, `\\t`, `\\\\`, and `\\"` escapes.
 
 ```gold
-fn sum_to(limit: i64) -> i64:
+def sum_to(limit: i64) -> i64:
     total: i64 = 0
     for value in 0..limit:
         total = total + value
     return total
 
-fn main():
+def main():
     message: str = "sum=" + " ready"
     print(message)
     print(sum_to(5))
@@ -89,4 +91,7 @@ To compile without a local Rust or Clang setup, commit a `.gold` or `.gld` file 
 - [Forge package manager](docs/forge.md)
 - [Compiler architecture](docs/compiler-architecture.md)
 - [Memory behavior](docs/memory-model.md)
+- [Windows installation](docs/windows-install.md)
+- [VS Code support](vscode-gold/README.md)
+- [Changelog](CHANGELOG.md)
 - [Implementation plan](Plan.md)

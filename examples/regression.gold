@@ -3,7 +3,7 @@ import math
 # Tiny demonstration: learn y = w*x + b from noisy samples generated
 # at runtime. This is the same gradient descent as a real training
 # loop, scaled down to what Gold's scalar f64 math handles quickly.
-fn main():
+def main():
     count: i64 = 200
     xs: [f64] = new_f64(count)
     ys: [f64] = new_f64(count)

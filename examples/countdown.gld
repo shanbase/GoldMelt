@@ -1,4 +1,4 @@
-fn main():
+def main():
     count: i64 = 3
     while count > 0:
         print(count)

@@ -1,0 +1,94 @@
+name: Windows installer and release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read and validate release version
+        id: version
+        shell: pwsh
+        run: |
+          $manifest = Get-Content compiler/Cargo.toml -Raw
+          $match = [regex]::Match($manifest, '(?m)^version = "([^"]+)"')
+          if (!$match.Success) { throw 'Could not find the Melt package version.' }
+          $version = $match.Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME -and $env:GITHUB_REF_TYPE -eq 'tag') {
+            throw "Tag $env:GITHUB_REF_NAME does not match compiler version v$version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build Melt and Forge
+        run: cargo build --release --locked -p melt --bins
+
+      - name: Stage command-line tools
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/melt.exe dist/melt.exe
+          Copy-Item target/release/forge.exe dist/forge.exe
+
+      - name: Package VS Code extension
+        working-directory: vscode-gold
+        shell: pwsh
+        run: npx --yes @vscode/vsce package --out "../dist/gold-language-${{ steps.version.outputs.version }}.vsix"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build setup.exe
+        shell: pwsh
+        run: |
+          $iscc = Join-Path $env:ProgramFiles 'Inno Setup 6\\ISCC.exe'
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
+          $stage = (Resolve-Path dist).Path
+          & $iscc "/DAppVersion=${{ steps.version.outputs.version }}" "/DStageDir=$stage" installer/GoldMelt.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+      - name: Create portable archive and checksums
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          Compress-Archive -Path dist/melt.exe, dist/forge.exe, "dist/gold-language-$version.vsix" -DestinationPath "dist/GoldMelt-$version-portable-x64.zip" -Force
+          Get-ChildItem dist -File | Get-FileHash -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"
+          } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoldMelt-Windows-${{ steps.version.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: GoldMelt ${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          files: |
+            dist/GoldMelt-Setup-${{ steps.version.outputs.version }}-x64.exe
+            dist/GoldMelt-${{ steps.version.outputs.version }}-portable-x64.zip
+            dist/gold-language-${{ steps.version.outputs.version }}.vsix
+            dist/SHA256SUMS.txt

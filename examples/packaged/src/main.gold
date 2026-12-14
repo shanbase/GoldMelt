@@ -1,5 +1,5 @@
 import localmath
 
-fn main():
+def main():
     print(localmath.square(12))
     print(localmath.double_square(4))

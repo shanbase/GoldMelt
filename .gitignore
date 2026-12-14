@@ -5,4 +5,5 @@ forge_package/
 *.exe
 *.pdb
 *.vsix
+dist/
 AI/

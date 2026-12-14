@@ -1,5 +1,5 @@
-fn square(value: i64) -> i64:
+def square(value: i64) -> i64:
     return value * value
 
-fn double_square(value: i64) -> i64:
+def double_square(value: i64) -> i64:
     return square(value) * 2

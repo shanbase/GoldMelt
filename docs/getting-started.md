@@ -40,10 +40,10 @@ Builds print one `Compiling <package>` line per compiled unit (dependencies firs
 ## Add and use a package
 
 ```sh
-melt add geom --path ../geom
+melt add ../geom
 ```
 
-The package must contain a `Gold.toml` manifest and `src/lib.gold`. Melt records a relative dependency path in the current project's manifest. Import its functions with `import geom` and call `geom.function(...)`. See [package authoring](package-authoring.md) for the complete layout and rules. Bundled packages such as `math`, `text`, `time`, and `nn` are available without `melt add` (the legacy `g*` names remain as aliases).
+The package must contain a `Gold.toml` manifest and `src/lib.gold`. Melt uses its manifest name as the import name and records a relative dependency path in the current project's manifest. Use `melt add ../geom --as geom` to select a different import name. Import functions with `import geom` and call `geom.function(...)`. See [package authoring](package-authoring.md) for the complete layout and rules. Bundled packages such as `math`, `text`, `time`, and `nn` are available without `melt add` (the legacy `g*` names remain as aliases).
 
 For registry packages, use [Forge](forge.md): `forge install window` downloads the package into the project's `forge_package/` directory, records a version dependency in `Gold.toml` and a checksum in `forge.lock`, and `melt run` / `melt build` compile it with the program.
 

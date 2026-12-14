@@ -1,6 +1,6 @@
 import window
 
-fn main():
+def main():
     window.show_info("Gold", "The window package is ready.")
     if window.ask_yes_no("Confirm", "Continue with the example?"):
         print("yes")

@@ -19,7 +19,7 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
             "E0201",
             "missing `main` function",
             program.functions[0].span,
-            Some("declare `fn main():` as the program entry point"),
+            Some("declare `def main():` as the program entry point"),
         ));
     };
     if !main.parameters.is_empty() || main.return_type != Type::Unit {

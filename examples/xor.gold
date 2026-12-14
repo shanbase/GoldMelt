@@ -4,7 +4,7 @@ import math
 # Train a 2 -> 8 -> 1 MLP on XOR using the nn dense-layer API.
 # XOR is not linearly separable, so this only works if the hidden
 # tanh layer actually learns a non-linear boundary.
-fn main():
+def main():
     xs: [f64] = new_f64(8)
     ys: [f64] = new_f64(4)
     xs[0] = 0.0

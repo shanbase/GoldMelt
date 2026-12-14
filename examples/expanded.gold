@@ -1,7 +1,12 @@
 import math
 import term
 
-fn main():
+def main():
+    if False and 10 / 0 == 0:
+        print("short-circuit failed")
+    if True or 10 / 0 == 0:
+        print("boolean expressions short-circuit")
+
     title: str = "Gold " + "package demo"
     print(title)
     if title == "Gold package demo":

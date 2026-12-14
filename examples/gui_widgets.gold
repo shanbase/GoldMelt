@@ -4,7 +4,7 @@ import window
 # place_below / place_right, then run one event loop. Type a name,
 # press the button (or Enter), and the greeting label updates.
 
-fn main():
+def main():
     win: i64 = window.open_window("Gold Widgets", 520, 300)
     if win == 0:
         print("could not open a window")

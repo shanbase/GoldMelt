@@ -1,5 +1,13 @@
 # Gold and Melt implementation plan
 
+## 0.4.0 release
+
+- Prefer Python-style `def` declarations and `True`/`False` literals while keeping the earlier spellings compatible.
+- Short-circuit boolean `and` and `or` expressions.
+- Add local packages by path and optionally share Forge packages from a per-user store.
+- Ship local VS Code IntelliSense and a Windows setup package for Melt, Forge, and the extension.
+- Update the examples and user guides to the current syntax and install paths.
+
 ## Architecture
 
 Melt is a Rust command line compiler with a lexer, parser, AST, semantic analysis, diagnostics, and LLVM IR backend. It invokes Clang to link native programs; generated executables do not need Melt at runtime. Clang/LLVM is a build-time dependency.

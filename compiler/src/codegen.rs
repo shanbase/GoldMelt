@@ -112,6 +112,14 @@ impl Module {
         self.next_label += 1;
         value
     }
+    fn current_label(output: &str) -> String {
+        output
+            .lines()
+            .rev()
+            .find_map(|line| line.strip_suffix(':'))
+            .unwrap_or("entry")
+            .to_owned()
+    }
     fn global(&mut self, mut bytes: Vec<u8>) -> usize {
         bytes.push(0);
         self.globals.push(bytes);
@@ -830,6 +838,32 @@ impl Module {
             }
             ExpressionKind::Binary { left, op, right } => {
                 let lhs = self.expression(left, values, output)?;
+                if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                    let left_label = Self::current_label(output);
+                    let rhs_label = self.label("logic.rhs");
+                    let end_label = self.label("logic.end");
+                    let (true_target, false_target, short_value) = match op {
+                        BinaryOp::And => (&rhs_label, &end_label, "false"),
+                        BinaryOp::Or => (&end_label, &rhs_label, "true"),
+                        _ => unreachable!(),
+                    };
+                    output.push_str(&format!(
+                        "  br i1 {}, label %{}, label %{}\n{rhs_label}:\n",
+                        lhs.repr, true_target, false_target
+                    ));
+                    let rhs = self.expression(right, values, output)?;
+                    let rhs_end_label = Self::current_label(output);
+                    output.push_str(&format!("  br label %{end_label}\n{end_label}:\n"));
+                    let temp = self.temp();
+                    output.push_str(&format!(
+                        "  {temp} = phi i1 [ {short_value}, %{left_label} ], [ {}, %{rhs_end_label} ]\n",
+                        rhs.repr
+                    ));
+                    return Ok(Value {
+                        ty: Type::Bool,
+                        repr: temp,
+                    });
+                }
                 let rhs = self.expression(right, values, output)?;
                 if lhs.ty == Type::Str && *op == BinaryOp::Add {
                     let left_length = self.temp();

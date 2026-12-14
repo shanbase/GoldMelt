@@ -348,15 +348,19 @@ impl Loader {
         import: &ast::Import,
         current: &ModuleLocation,
     ) -> Result<ModuleLocation, MeltError> {
-        // Resolution order: dependencies declared in the importing
-        // package's Gold.toml, then Forge-installed packages under
-        // `forge_package/`, then the built-in standard library, then
+        // Resolution order: declared dependencies, project-local Forge
+        // packages, the optional per-user Forge store, built-ins, then
         // sibling modules next to the importing file.
         if let Some(location) = self.declared_dependency(import, current)? {
             return Ok(location);
         }
         if let Some(parent) = current.path.parent()
             && let Some(package_root) = find_forge_package(&import.name, parent)
+        {
+            return self.package_location(import, package_root);
+        }
+        if let Ok(user_root) = user_space_root()
+            && let Some(package_root) = find_forge_package(&import.name, &user_root)
         {
             return self.package_location(import, package_root);
         }
@@ -403,7 +407,7 @@ impl Loader {
             message: format!("cannot resolve imported package `{}`", import.name),
             span: import.span,
             help: Some(format!(
-                "install it with `forge install {}`, add a path dependency with `melt add {} --path PATH`, or create a sibling {}.gold module",
+                "install it with `forge install {}`, share it with `forge install --user {}`, add a local package with `melt add PATH`, or create a sibling {}.gold module",
                 import.name, import.name, import.name
             )),
         }))
@@ -434,6 +438,19 @@ impl Loader {
         }
         if dependency.version.is_some() {
             let package_root = root.join(FORGE_PACKAGE_DIR).join(&import.name);
+            let package_root = if package_root.join(MANIFEST_FILE).is_file() {
+                package_root
+            } else if let Ok(user_root) = user_space_root() {
+                let user_package = user_root.join(FORGE_PACKAGE_DIR).join(&import.name);
+                let user_version = package_version(&user_package).ok();
+                if user_version.as_deref() == dependency.version.as_deref() {
+                    user_package
+                } else {
+                    package_root
+                }
+            } else {
+                package_root
+            };
             if !package_root.join(MANIFEST_FILE).is_file() {
                 return Err(self.render(Diagnostic {
                     code: "E0403",
@@ -655,6 +672,28 @@ pub fn find_forge_package(name: &str, start: &Path) -> Option<PathBuf> {
         let candidate = directory.join(FORGE_PACKAGE_DIR).join(name);
         candidate.join(MANIFEST_FILE).is_file().then_some(candidate)
     })
+}
+
+/// Return the user's optional Gold package store root. By default this is
+/// `~/.gold`; `MELT_USERSPACE` can point to another root. Forge packages in
+/// the store live under its `forge_package/` directory.
+pub fn user_space_root() -> Result<PathBuf, String> {
+    let configured = std::env::var_os("MELT_USERSPACE").filter(|path| !path.is_empty());
+    let path = if let Some(path) = configured {
+        PathBuf::from(path)
+    } else {
+        let home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .ok_or_else(|| "could not determine the user's home directory".to_owned())?;
+        PathBuf::from(home).join(".gold")
+    };
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .map_err(|error| format!("could not resolve user package store: {error}"))
+    }
 }
 
 /// The project root directory containing `start`: nearest ancestor with a
@@ -943,6 +982,20 @@ pub fn package_entry(root: &Path) -> Result<PathBuf, String> {
     ))
 }
 
+/// Return the package's declared name for the convenient `melt add PATH` form.
+pub fn package_name(root: &Path) -> Result<String, String> {
+    let manifest_path = root.join(MANIFEST_FILE);
+    if !manifest_path.is_file() {
+        return Err(format!(
+            "Gold package manifest not found: {}",
+            manifest_path.display()
+        ));
+    }
+    read_manifest(&manifest_path)
+        .map(|manifest| manifest.name)
+        .map_err(|error| error.to_string())
+}
+
 pub fn find_manifest(start: Option<&Path>) -> Option<PathBuf> {
     let start = start
         .map(Path::to_path_buf)
@@ -1068,7 +1121,7 @@ pub fn init_project(directory: &Path) -> Result<(), MeltError> {
     }
     fs::write(
         &source_path,
-        "fn main():\n    print(\"Hello from Gold!\")\n",
+        "def main():\n    print(\"Hello from Gold!\")\n",
     )?;
     let gitignore = directory.join(".gitignore");
     if !gitignore.exists() {

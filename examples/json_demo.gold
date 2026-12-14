@@ -5,7 +5,7 @@ import json
 # leading $ is optional); missing paths return empty/zero/false, and
 # length returns -1 for a missing path.
 
-fn main():
+def main():
     doc: str = "{\"users\":[{\"name\":\"Ada\",\"age\":36,\"admin\":true},{\"name\":\"Grace\",\"age\":85,\"admin\":false}],\"total\":2}"
     print(json.valid(doc))
     print(json.pretty(doc))

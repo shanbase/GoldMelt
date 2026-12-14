@@ -1,10 +1,10 @@
-fn shout(message: str) -> str:
+def shout(message: str) -> str:
     return message + "!"
 
-fn take(values: [i64]) -> i64:
+def take(values: [i64]) -> i64:
     return values[0] + len(values)
 
-fn main():
+def main():
     # Heap values move on assignment; clone copies them explicitly.
     s: str = "gold"
     t: str = s

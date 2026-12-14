@@ -15,7 +15,7 @@ forge install window
 ```gold
 import window
 
-fn main():
+def main():
     print(window.rgb(255, 128, 0))
 ```
 
@@ -115,3 +115,16 @@ my-app/
 ```
 
 `melt init` writes a `.gitignore` covering `.melt/` and `forge_package/`; commit `Gold.toml` and `forge.lock` so other machines reproduce the same resolution with `forge install` (Forge re-downloads anything missing from `forge_package/`).
+
+For a package already on disk, use `melt add ../path/to/package`; Melt reads its package name from `Gold.toml` and records a relative path. Add `--as IMPORT_NAME` to choose a different name in Gold imports. The older explicit form, `melt add IMPORT_NAME --path ../path/to/package`, remains supported. Use `forge install <name>` for registry packages.
+
+## Optional user package store
+
+Forge can install a package once for the current user instead of adding it to the current project's manifest:
+
+```sh
+forge install graphics --user
+forge list --user
+```
+
+Melt checks this store after the current project and before the bundled standard library. On Windows the default root is `%USERPROFILE%\.gold`; on macOS and Linux it is `$HOME/.gold`. Packages and their lockfile are stored under that root's `forge_package/` and `forge.lock`. Set `MELT_USERSPACE` to use a different root. Remove a shared package with `forge remove graphics --user`; update the store with `forge update --user`.

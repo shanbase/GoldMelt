@@ -1,10 +1,10 @@
-fn larger(a: i64, b: i64) -> i64:
+def larger(a: i64, b: i64) -> i64:
     if a > b:
         return a
     else:
         return b
 
-fn main():
+def main():
     value: i64 = larger(8, 3)
     if value == 8:
         print(value)

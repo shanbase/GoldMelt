@@ -67,11 +67,14 @@ enum Commands {
     },
     /// Add a local Gold package dependency to Gold.toml.
     Add {
-        /// Import name used by Gold source, such as `gmath`.
-        name: String,
-        /// Path to a Gold package directory containing Gold.toml and src/lib.gold.
+        /// Import name when --path is used, or a local package directory.
+        package: String,
+        /// Local package directory containing Gold.toml and its source.
         #[arg(long)]
-        path: PathBuf,
+        path: Option<PathBuf>,
+        /// Import name to use for a local package (defaults to its manifest name).
+        #[arg(long = "as", value_name = "NAME")]
+        alias: Option<String>,
     },
     /// Remove Melt's generated build directory.
     Clean,
@@ -137,7 +140,27 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             println!("Initialized Gold project in {}", path.display());
             println!("Next: melt run");
         }
-        Some(Commands::Add { name, path }) => {
+        Some(Commands::Add {
+            package,
+            path,
+            alias,
+        }) => {
+            let (name, path) = match path {
+                Some(path) => (alias.unwrap_or(package), path),
+                None => {
+                    let path = PathBuf::from(&package);
+                    if !path.is_dir() {
+                        return Err(diagnostics::MeltError::Io(format!(
+                            "`{package}` is not a local package directory\nhelp: use `melt add PATH` for a local package, or `forge install {package}` for a registry package"
+                        )));
+                    }
+                    let name = match alias {
+                        Some(name) => name,
+                        None => project::package_name(&path).map_err(diagnostics::MeltError::Io)?,
+                    };
+                    (name, path)
+                }
+            };
             project::add_path_dependency(&name, &path)?;
             println!("Added Gold dependency `{name}` from {}", path.display());
         }

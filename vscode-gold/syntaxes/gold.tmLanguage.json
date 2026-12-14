@@ -72,7 +72,7 @@
     },
     "function-declaration": {
       "name": "meta.function.gold",
-      "match": "\\b(fn)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(?=\\()",
+      "match": "\\b(fn|def)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(?=\\()",
       "captures": {
         "1": {
           "name": "storage.type.function.gold"
@@ -86,11 +86,11 @@
       "patterns": [
         {
           "name": "keyword.control.gold",
-          "match": "\\b(if|else|while|for|in)\\b"
+          "match": "\\b(if|elif|else|while|for|in|break|continue)\\b"
         },
         {
           "name": "keyword.declaration.gold",
-          "match": "\\b(fn|let|return)\\b"
+          "match": "\\b(fn|def|let|return)\\b"
         },
         {
           "name": "keyword.control.import.gold",
@@ -164,17 +164,17 @@
     },
     "booleans": {
       "name": "constant.language.boolean.gold",
-      "match": "\\b(true|false)\\b"
+      "match": "\\b(true|false|True|False)\\b"
     },
     "numbers": {
       "patterns": [
         {
           "name": "constant.numeric.float.gold",
-          "match": "\\b[0-9]+\\.[0-9]+\\b"
+          "match": "\\b[0-9][0-9_]*(?:(?:\\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?|(?:[eE][+-]?[0-9][0-9_]*))\\b"
         },
         {
           "name": "constant.numeric.integer.gold",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b[0-9][0-9_]*\\b"
         }
       ]
     },

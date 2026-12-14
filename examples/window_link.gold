@@ -1,4 +1,4 @@
 import window
 
-fn main():
+def main():
     print("window native backend linked")

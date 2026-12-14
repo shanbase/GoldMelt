@@ -6,9 +6,17 @@ Run `melt --help` for command summaries and `melt COMMAND --help` for argument d
 
 Create `Gold.toml` and `src/main.gold` in the given directory, or in the current directory when omitted. Melt refuses to replace an existing manifest.
 
-## `melt add NAME --path DIRECTORY`
+## `melt add PATH [--as NAME]`
+
+Add a local Gold package by directory. Melt reads its name from `Gold.toml` and uses it as the import name. `--as NAME` selects another import name.
+
+The explicit form `melt add NAME --path DIRECTORY` remains available for scripts and existing instructions.
 
 Add a local path dependency to the nearest `Gold.toml`. The directory must contain a valid `Gold.toml` and `src/lib.gold` (legacy `src/lib.gld` is accepted). The path is stored relative to the consuming manifest. Built-in package names (`math`, `text`, `nn`, `file`, `time`, `term`, `window`) are reserved and available without adding them; the legacy `g*` names (`gmath`, `gwindow`, ...) remain as aliases.
+
+## User-scoped Forge packages
+
+Forge also accepts `forge install NAME --user` to share a package with your user account. Use `forge list --user`, `forge remove NAME --user`, and `forge update --user` to manage that store. `MELT_USERSPACE` changes its root; the default is `~/.gold` (`%USERPROFILE%\.gold` on Windows).
 
 ## `melt check [SOURCE]`
 

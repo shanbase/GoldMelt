@@ -168,15 +168,15 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                     offset += 1;
                 }
                 match &line[start..offset] {
-                    "fn" => Kind::Fn,
+                    "fn" | "def" => Kind::Fn,
                     "return" => Kind::Return,
                     "let" => Kind::Let,
                     "if" => Kind::If,
                     "elif" => Kind::Elif,
                     "else" => Kind::Else,
                     "while" => Kind::While,
-                    "true" => Kind::True,
-                    "false" => Kind::False,
+                    "true" | "True" => Kind::True,
+                    "false" | "False" => Kind::False,
                     "in" => Kind::In,
                     "import" => Kind::Import,
                     "as" => Kind::As,

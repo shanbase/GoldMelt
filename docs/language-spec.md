@@ -9,13 +9,13 @@ A source file can start with zero or more package imports, followed by function 
 ```gold
 import math
 
-fn main():
+def main():
     print(math.abs_i64(-4))
 ```
 
 An imported function file may also import packages listed in its own `Gold.toml`. Sibling modules can be imported by name when they are named `name.gold` or `name/mod.gold`. All functions in an imported package are public; package privacy and selective imports are not implemented.
 
-Function syntax is `fn name(parameter: type, ...) -> type:`. Omit the arrow and return type for `unit`. `main` must take no arguments and return `unit`. A value-returning function must return on every path. Calls may be recursive.
+Function syntax is `def name(parameter: type, ...) -> type:`. The `fn` spelling is also accepted. Omit the arrow and return type for `unit`. `main` must take no arguments and return `unit`. A value-returning function must return on every path. Calls may be recursive.
 
 ## Types and variables
 
@@ -39,7 +39,7 @@ Bindings cannot shadow a name already visible in the current function scope. Var
 - `assert(condition)` requires a `bool` and traps the native program if it is false.
 
 ```gold
-fn sum_to(limit: i64) -> i64:
+def sum_to(limit: i64) -> i64:
     total: i64 = 0
     for value in 0..limit:
         total = total + value
@@ -59,7 +59,7 @@ Literals include integers, floating-point values, booleans, and double-quoted st
 | `+` | Numeric addition or string concatenation |
 | `-`, `*`, `/`, `%` | Numeric subtraction, multiplication, division, remainder |
 
-Precedence from low to high is `or`, `and`, equality, comparison, addition/subtraction, multiplication/division/remainder, then unary. Binary operators associate left to right. `and` and `or` eagerly evaluate both operands. Integer division truncates toward zero. String comparison is case-sensitive and compares UTF-8 text.
+Precedence from low to high is `or`, `and`, equality, comparison, addition/subtraction, multiplication/division/remainder, then unary. Binary operators associate left to right. `and` and `or` short-circuit: `and` skips its right side when the left side is false, and `or` skips it when the left side is true. Boolean literals accept `True`/`False` and the lowercase `true`/`false` spellings. Integer division truncates toward zero. String comparison is case-sensitive and compares UTF-8 text.
 
 Strings support `\\n`, `\\r`, `\\t`, `\\0`, `\\\\`, and `\\"` escapes. Any other escape sequence is a lexer error. Concatenation allocates a new owned string.
 

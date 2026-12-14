@@ -27,10 +27,10 @@ entry = "src/lib.gold"
 Write ordinary Gold functions in `src/lib.gold`:
 
 ```gold
-fn square(value: i64) -> i64:
+def square(value: i64) -> i64:
     return value * value
 
-fn cube(value: i64) -> i64:
+def cube(value: i64) -> i64:
     return value * value * value
 ```
 
@@ -41,22 +41,29 @@ Package functions cannot define `main`. All functions are public. Each source fi
 From a Gold project directory, add the package by path:
 
 ```sh
-melt add my_math --path ../my-math
+melt add ../my-math
 ```
 
-Melt checks that the path contains `Gold.toml` and `src/lib.gold`, then records a path relative to the consuming `Gold.toml`:
+Melt reads the package name from its `Gold.toml`, checks that it contains `src/lib.gold` (or a native source), and records a path relative to the consuming `Gold.toml`:
 
 ```toml
 [dependencies]
 my_math = { path = "../my-math" }
 ```
 
-Import and call its functions:
+If you want a different import name, pass `--as`. The explicit `--path` form is also available when you want to spell out the import name:
+
+```sh
+melt add ../my-math --as math
+melt add math --path ../my-math
+```
+
+Import and call its functions using the name recorded in the dependency table:
 
 ```gold
 import my_math as math
 
-fn main():
+def main():
     print(math.square(7))
 ```
 

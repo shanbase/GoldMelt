@@ -1,4 +1,4 @@
-fn main():
+def main():
     # `continue` skips to the next iteration; `break` exits the loop.
     j: i64 = 0
     while j < 10:

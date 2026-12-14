@@ -1,28 +1,50 @@
-# Gold Language for Visual Studio Code
+# Gold for Visual Studio Code
 
-This small, local extension adds TextMate syntax highlighting for Gold source files. It contains no language server or runtime dependencies.
+Gold's VS Code extension provides syntax highlighting and local IntelliSense for `.gold` and legacy `.gld` files. It has no network requirement and sends no source code away from the user's computer.
 
-Gold uses `.gold` as its preferred source extension and continues to accept `.gld`; both are registered with VS Code. The grammar follows the lexer and parser in this repository. It highlights function declarations and calls, control-flow and import keywords, primitive and array types, built-in functions, operators, numeric and boolean literals, strings and escapes, and `#` line comments.
+## Features
 
-Gold itself does not currently accept structs, enums, block comments, attributes, a null literal, nested arrays, or arrays of `unit`. The grammar has no rules for unsupported declarations and marks invalid array type elements as illegal.
+- Syntax highlighting, indentation, bracket matching, and `#` comments.
+- Completion for Gold keywords, primitive types, builtins, local variables, project functions, and package functions described by local `Gold.toml` manifests.
+- Hover information for builtins, types, keywords, and indexed function signatures.
+- Go to Definition for Gold functions in the current project.
+- Outline entries for functions and typed local variables.
+- Signature help while entering function arguments.
+- Compiler diagnostics from `melt check`, including unsaved editor contents and package source locations.
 
-## Load directly from this directory
+The extension runs its analysis inside the local VS Code extension host. Compiler diagnostics use the local Melt executable; no language server download, remote service, or telemetry is involved. Function indexing uses workspace files; package indexing includes project dependencies and the optional user store.
 
-From the GoldMelt repository root, run:
+## Install the VSIX
+
+Install `gold-language-0.4.0.vsix` from the project release, or build it from this directory with Node.js installed:
+
+```powershell
+npx --yes @vscode/vsce package
+code --install-extension .\gold-language-0.4.0.vsix
+```
+
+Build Melt from the repository root and make `melt` available on `PATH`. If Melt is installed elsewhere, set **Gold: Melt Path** (`gold.meltPath`) to its executable path in VS Code settings. For example:
+
+```json
+{
+  "gold.meltPath": "C:\\Tools\\Gold\\melt.exe"
+}
+```
+
+The extension checks the edited file with Melt after a short pause. Use **Gold: Check File** from the Command Palette to check immediately. Set `gold.diagnosticsOnType` to `false` to check on save only. **Gold: Restart IntelliSense** refreshes the workspace symbol index.
+
+Forge's shared user packages are indexed automatically from `~/.gold/forge_package` (`%USERPROFILE%\.gold\forge_package` on Windows). Set `gold.userSpace` to a different store root, or leave it blank to use `MELT_USERSPACE` / the default.
+
+## Development
+
+Load this extension directly while working on it:
 
 ```powershell
 code --new-window "--extensionDevelopmentPath=$PWD\vscode-gold" .
 ```
 
-VS Code opens an Extension Development Host with the grammar loaded directly from this directory. Open a `.gld` or `.gold` file to see the highlighting. Reload that window after changing the grammar.
+Open a Gold file in the Extension Development Host. The implementation is dependency-free JavaScript in `extension.js`; grammar and editor behavior are in `syntaxes/gold.tmLanguage.json` and `language-configuration.json`.
 
-This workflow does not package or publish the extension. VS Code's persistent `--install-extension` command accepts an extension identifier or a `.vsix` file; direct source-folder loading is done with `--extensionDevelopmentPath`. No packaging tools are required for local development.
+## Support boundaries
 
-## Development
-
-1. Edit `syntaxes/gold.tmLanguage.json`.
-2. Run the command above from the repository root.
-3. Open `examples/hello.gld`, `examples/arithmetic.gld`, or `examples/expanded.gold` in the Extension Development Host.
-4. Use **Developer: Inspect Editor Tokens and Scopes** from the Command Palette to inspect the TextMate scopes applied to a token.
-
-The extension is declarative: `package.json` registers the `gold` language ID and `source.gold` grammar scope. There is no extension activation code, build step, or Marketplace publishing configuration.
+Diagnostics are produced by Melt, so they follow the compiler's current parsing and type-checking support. Completion and navigation index source files and `Gold.toml` manifests in the open workspace; native package APIs can be completed from their manifest signatures. Semantic tokens from a compiler-backed LSP, refactoring, and cross-workspace package downloads are not part of this extension yet.
