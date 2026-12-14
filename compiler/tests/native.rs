@@ -56,7 +56,7 @@ fn compile_and_run(example: &str, expected: &str) {
 
 #[test]
 fn compiles_and_runs_hello_as_a_native_program() {
-    compile_and_run("examples/hello.gld", "Welcome to Gold 🌟\n");
+    compile_and_run("examples/hello.gold", "Welcome to Gold 🌟\n");
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn compiles_conditionals_and_returns_from_both_branches() {
 fn compiles_gold_extension_ranges_strings_and_standard_packages() {
     compile_and_run(
         "examples/expanded.gold",
-        "Gold package demo\nstrings can be compared\n0\n12\n5\n32\n8\n9\n3\n2\n14\n6\ncounting with a half-open range:\n1\n2\n3\n",
+        "boolean expressions short-circuit\nGold package demo\nstrings can be compared\n0\n12\n5\n32\n8\n9\n3\n2\n14\n6\ncounting with a half-open range:\n1\n2\n3\n",
     );
 }
 
