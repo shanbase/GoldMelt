@@ -11,6 +11,8 @@ use std::os::raw::c_char;
 extern "C" {
     fn __gold_window_show(title: *const c_char, message: *const c_char, flags: i64);
     fn __gold_window_ask_yes_no(title: *const c_char, message: *const c_char) -> i64;
+    fn __gold_gui_open_dialog(title: *const c_char, initial: *const c_char) -> *mut c_char;
+    fn __gold_gui_save_dialog(title: *const c_char, initial: *const c_char) -> *mut c_char;
     fn __gold_gui_open(title: *const c_char, width: i64, height: i64) -> i64;
     fn __gold_gui_close(window: i64);
     fn __gold_gui_is_open(window: i64) -> i64;
@@ -60,6 +62,12 @@ fn show_error_impl(title: *const c_char, message: *const c_char) {
 }
 fn ask_yes_no_impl(title: *const c_char, message: *const c_char) -> i64 {
     unsafe { __gold_window_ask_yes_no(title, message) }
+}
+fn open_file_dialog_impl(title: *const c_char, initial: *const c_char) -> *mut c_char {
+    unsafe { __gold_gui_open_dialog(title, initial) }
+}
+fn save_file_dialog_impl(title: *const c_char, initial: *const c_char) -> *mut c_char {
+    unsafe { __gold_gui_save_dialog(title, initial) }
 }
 
 // Window lifecycle -----------------------------------------------------------
@@ -350,6 +358,8 @@ export! {
     window__show_warning = show_warning_impl (title: *const c_char, message: *const c_char) -> ();
     window__show_error = show_error_impl (title: *const c_char, message: *const c_char) -> ();
     window__ask_yes_no = ask_yes_no_impl (title: *const c_char, message: *const c_char) -> i64;
+    window__open_file_dialog = open_file_dialog_impl (title: *const c_char, initial: *const c_char) -> *mut c_char;
+    window__save_file_dialog = save_file_dialog_impl (title: *const c_char, initial: *const c_char) -> *mut c_char;
     // Window lifecycle
     window__open_window = open_window_impl (title: *const c_char, width: i64, height: i64) -> i64;
     window__close_window = close_window_impl (window: i64) -> ();
@@ -426,6 +436,8 @@ export! {
     gwindow__show_warning = show_warning_impl (title: *const c_char, message: *const c_char) -> ();
     gwindow__show_error = show_error_impl (title: *const c_char, message: *const c_char) -> ();
     gwindow__ask_yes_no = ask_yes_no_impl (title: *const c_char, message: *const c_char) -> i64;
+    gwindow__open_file_dialog = open_file_dialog_impl (title: *const c_char, initial: *const c_char) -> *mut c_char;
+    gwindow__save_file_dialog = save_file_dialog_impl (title: *const c_char, initial: *const c_char) -> *mut c_char;
     gwindow__open_window = open_window_impl (title: *const c_char, width: i64, height: i64) -> i64;
     gwindow__close_window = close_window_impl (window: i64) -> ();
     gwindow__window_is_open = window_is_open_impl (window: i64) -> i64;

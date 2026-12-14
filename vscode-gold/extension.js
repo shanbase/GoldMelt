@@ -3,6 +3,7 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { LanguageClient } = require('vscode-languageclient/node');
 
 const LANGUAGE = 'gold';
 const BUILTINS = [
@@ -76,6 +77,28 @@ const STATEMENT_SNIPPETS = [
   ['for', 'for ${1:item} in ${2:0}..${3:end}:\n    $0', 'Integer range loop'],
   ['while', 'while ${1:condition}:\n    $0', 'While loop'],
 ];
+
+let languageClient;
+
+function startLanguageServer() {
+  const config = vscode.workspace.getConfiguration('gold');
+  const executable = String(config.get('meltPath', 'melt')).trim() || 'melt';
+  const env = { ...process.env };
+  const userSpace = String(config.get('userSpace', '')).trim();
+  if (userSpace) env.MELT_USERSPACE = userSpace;
+  languageClient = new LanguageClient('gold', 'Gold Language Server', {
+    command: executable,
+    args: ['lsp'],
+    options: { env, shell: false, windowsHide: true },
+  }, {
+    documentSelector: [{ scheme: 'file', language: LANGUAGE }],
+    synchronize: { configurationSection: 'gold' },
+    outputChannelName: 'Gold Language Server',
+  });
+  void languageClient.start().catch((error) => {
+    vscode.window.showErrorMessage(`Gold IntelliSense could not start Melt at "${executable}": ${error.message}`);
+  });
+}
 
 function activate(context) {
   const diagnostics = vscode.languages.createDiagnosticCollection('gold');
@@ -197,11 +220,6 @@ function activate(context) {
   context.subscriptions.push(
     diagnostics,
     output,
-    vscode.languages.registerCompletionItemProvider(LANGUAGE, completionProvider(), '.', '('),
-    vscode.languages.registerHoverProvider(LANGUAGE, hoverProvider()),
-    vscode.languages.registerDefinitionProvider(LANGUAGE, definitionProvider()),
-    vscode.languages.registerDocumentSymbolProvider(LANGUAGE, documentSymbolProvider()),
-    vscode.languages.registerSignatureHelpProvider(LANGUAGE, signatureHelpProvider(), '(', ','),
     vscode.commands.registerCommand('gold.checkFile', () => {
       const editor = vscode.window.activeTextEditor;
       if (editor?.document.languageId === LANGUAGE) {
@@ -212,6 +230,7 @@ function activate(context) {
     }),
     vscode.commands.registerCommand('gold.restartIntelliSense', () => {
       invalidateIndex();
+      if (languageClient) void languageClient.restart();
       for (const document of vscode.workspace.textDocuments) checkDocument(document);
       void vscode.window.showInformationMessage('Gold IntelliSense refreshed.');
     }),
@@ -243,12 +262,15 @@ function activate(context) {
       }
     }),
   );
+  startLanguageServer();
   if (config().get('diagnosticsOnType', true)) {
     for (const document of vscode.workspace.textDocuments) checkDocument(document);
   }
 }
 
-function deactivate() {}
+async function deactivate() {
+  if (languageClient) await languageClient.stop();
+}
 
 function parseDiagnostics(text, document, checkedPath) {
   const result = new Map();

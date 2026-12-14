@@ -1,24 +1,25 @@
 # Gold for Visual Studio Code
 
-Gold's VS Code extension provides syntax highlighting and local IntelliSense for `.gold` and legacy `.gld` files. It has no network requirement and sends no source code away from the user's computer.
+Gold's VS Code extension provides syntax highlighting and local IntelliSense for `.gold` and legacy `.gld` files. It starts the compiler's Language Server Protocol service (`melt lsp`) on this computer over stdio. It has no network requirement at runtime and sends no source code away from the user's computer.
 
 ## Features
 
 - Syntax highlighting, indentation, bracket matching, and `#` comments.
-- Completion for Gold keywords, primitive types, builtins, local variables, project functions, and package functions described by local `Gold.toml` manifests.
-- Hover information for builtins, types, keywords, and indexed function signatures.
-- Go to Definition for Gold functions in the current project.
-- Outline entries for functions and typed local variables.
-- Signature help while entering function arguments.
+- Compiler-backed completion for Gold keywords, primitive types, builtins, and functions in the current project.
+- Hover information for builtins and project function signatures.
+- Go to Definition for functions across the current project and its loaded dependencies.
+- Outline entries for parsed functions.
+- Live parsing and semantic diagnostics from Melt; the extension also checks the project with `melt check` so imported packages and unsaved editor contents are checked.
 - Compiler diagnostics from `melt check`, including unsaved editor contents and package source locations.
 
-The extension runs its analysis inside the local VS Code extension host. Compiler diagnostics use the local Melt executable; no language server download, remote service, or telemetry is involved. Function indexing uses workspace files; package indexing includes project dependencies and the optional user store.
+The extension launches the installed Melt executable and communicates with it through the standard LSP over local stdin/stdout. No remote service or telemetry is involved.
 
 ## Install the VSIX
 
 Install `gold-language-0.4.2.vsix` from the project release, or build it from this directory with Node.js installed:
 
 ```powershell
+npm ci
 npx --yes @vscode/vsce package
 code --install-extension .\gold-language-0.4.2.vsix
 ```
@@ -43,8 +44,8 @@ Load this extension directly while working on it:
 code --new-window "--extensionDevelopmentPath=$PWD\vscode-gold" .
 ```
 
-Open a Gold file in the Extension Development Host. The implementation is dependency-free JavaScript in `extension.js`; grammar and editor behavior are in `syntaxes/gold.tmLanguage.json` and `language-configuration.json`.
+Open a Gold file in the Extension Development Host. The client is in `extension.js`; the Rust LSP implementation is in `compiler/src/lsp.rs`. Grammar and editor behavior are in `syntaxes/gold.tmLanguage.json` and `language-configuration.json`.
 
 ## Support boundaries
 
-Diagnostics are produced by Melt, so they follow the compiler's current parsing and type-checking support. Completion and navigation index source files and `Gold.toml` manifests in the open workspace; native package APIs can be completed from their manifest signatures. Semantic tokens from a compiler-backed LSP, refactoring, and cross-workspace package downloads are not part of this extension yet.
+The LSP uses the compiler's existing frontend. Full project checks still run through `melt check`, which resolves project imports and reports dependency source locations. The LSP currently offers project-aware definition and completion, hover, signature help, and document function symbols. Cross-file references, rename, code actions, and semantic tokens are future work.

@@ -78,6 +78,8 @@ enum Commands {
     },
     /// Remove Melt's generated build directory.
     Clean,
+    /// Start the local Language Server Protocol service (stdio).
+    Lsp,
 }
 
 struct CheckedProgram {
@@ -175,6 +177,7 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             }
             println!("Cleaned .melt");
         }
+        Some(Commands::Lsp) => melt::lsp::run().map_err(diagnostics::MeltError::Io)?,
         None => Cli::command()
             .print_help()
             .map_err(diagnostics::MeltError::from)?,
@@ -300,7 +303,7 @@ fn compile(
         .arg(&executable);
     #[cfg(windows)]
     {
-        command.arg("-luser32").arg("-lgdi32");
+        command.arg("-luser32").arg("-lgdi32").arg("-lcomdlg32");
         if !native_libs.is_empty() {
             // Rust's std on MSVC needs these system libraries; a plain C
             // link does not pull them in.

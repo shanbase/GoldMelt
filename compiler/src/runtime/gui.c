@@ -30,6 +30,7 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include <commdlg.h>
 #endif
 
 #include <stdint.h>
@@ -189,7 +190,9 @@ static void gold_recreate_buffer(GoldWindow *gs) {
         DeleteObject(gs->buffer_bitmap);
         gs->buffer_bitmap = NULL;
     }
-    gs->buffer_bitmap = CreateCompatibleBitmap(gs->buffer_dc, gs->width, gs->height);
+    HDC screen_dc = GetDC(NULL);
+    gs->buffer_bitmap = CreateCompatibleBitmap(screen_dc, gs->width, gs->height);
+    ReleaseDC(NULL, screen_dc);
     if (!gs->buffer_bitmap) {
         return;
     }
@@ -626,7 +629,7 @@ void __gold_gui_draw_text(int64_t handle, int64_t x, int64_t y, const char *text
     HFONT old_font = (HFONT)SelectObject(gs->buffer_dc, font);
     SetBkMode(gs->buffer_dc, TRANSPARENT);
     SetTextColor(gs->buffer_dc, gold_color(color));
-    ExtTextOutW(gs->buffer_dc, (int)x, (int)y, 0, NULL, wide, -1, NULL);
+    ExtTextOutW(gs->buffer_dc, (int)x, (int)y, 0, NULL, wide, (UINT)lstrlenW(wide), NULL);
     SelectObject(gs->buffer_dc, old_font);
     free(wide);
 }
@@ -640,6 +643,7 @@ void __gold_gui_present(int64_t handle) {
     if (window_dc) {
         BitBlt(window_dc, 0, 0, gs->width, gs->height, gs->buffer_dc, 0, 0, SRCCOPY);
         ReleaseDC(gs->hwnd, window_dc);
+        InvalidateRect(gs->hwnd, NULL, FALSE);
     }
 }
 
@@ -794,6 +798,53 @@ int64_t __gold_window_ask_yes_no(const char *title, const char *message) {
     int answer = MessageBoxA(NULL, message ? message : "", title ? title : "",
                              MB_YESNO | MB_ICONQUESTION);
     return answer == IDYES ? 1 : 0;
+}
+
+static char *gold_file_dialog(const char *title, const char *initial, int save) {
+    WCHAR filebuf[32768];
+    WCHAR *wide_title = gold_utf8_to_wide(title ? title : "");
+    WCHAR *wide_initial = gold_utf8_to_wide(initial ? initial : "");
+    int64_t copy_i = 0;
+    filebuf[0] = L'\0';
+    if (wide_initial) {
+        while (wide_initial[copy_i] && copy_i < 32767) {
+            filebuf[copy_i] = wide_initial[copy_i];
+            copy_i = copy_i + 1;
+        }
+        filebuf[copy_i] = L'\0';
+    }
+    OPENFILENAMEW dialog;
+    memset(&dialog, 0, sizeof(dialog));
+    dialog.lStructSize = sizeof(dialog);
+    dialog.lpstrFile = filebuf;
+    dialog.nMaxFile = 32768;
+    dialog.lpstrFilter = L"Text Files (*.txt)\0*.txt\0All Files (*.*)\0*.*\0";
+    dialog.lpstrTitle = wide_title;
+    dialog.Flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    if (save) {
+        dialog.Flags = dialog.Flags | OFN_OVERWRITEPROMPT;
+    } else {
+        dialog.Flags = dialog.Flags | OFN_FILEMUSTEXIST;
+    }
+    BOOL accepted = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+    char *result;
+    if (accepted) {
+        result = gold_wide_to_utf8(filebuf, (int)lstrlenW(filebuf));
+    } else {
+        result = (char *)__gold_str_alloc(1);
+        result[0] = '\0';
+    }
+    free(wide_title);
+    free(wide_initial);
+    return result;
+}
+
+char *__gold_gui_open_dialog(const char *title, const char *initial) {
+    return gold_file_dialog(title, initial, 0);
+}
+
+char *__gold_gui_save_dialog(const char *title, const char *initial) {
+    return gold_file_dialog(title, initial, 1);
 }
 
 #else /* !_WIN32: portable stubs */
@@ -1015,6 +1066,22 @@ int64_t __gold_window_ask_yes_no(const char *title, const char *message) {
         ch = getchar();
     }
     return yes ? 1 : 0;
+}
+
+char *__gold_gui_open_dialog(const char *title, const char *initial) {
+    (void)title;
+    (void)initial;
+    char *empty = (char *)__gold_str_alloc(1);
+    empty[0] = '\0';
+    return empty;
+}
+
+char *__gold_gui_save_dialog(const char *title, const char *initial) {
+    (void)title;
+    (void)initial;
+    char *empty = (char *)__gold_str_alloc(1);
+    empty[0] = '\0';
+    return empty;
 }
 
 #endif /* _WIN32 */

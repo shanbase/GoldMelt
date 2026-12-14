@@ -49,7 +49,9 @@ jobs:
       - name: Package VS Code extension
         working-directory: vscode-gold
         shell: pwsh
-        run: npx --yes @vscode/vsce package --out "../dist/gold-language-${{ steps.version.outputs.version }}.vsix"
+        run: |
+          npm ci
+          npx --yes @vscode/vsce package --out "../dist/gold-language-${{ steps.version.outputs.version }}.vsix"
 
       - name: Install Inno Setup
         shell: pwsh

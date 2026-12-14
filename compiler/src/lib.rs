@@ -3,6 +3,7 @@ pub mod codegen;
 pub mod diagnostics;
 pub mod intrinsics;
 pub mod lexer;
+pub mod lsp;
 pub mod parser;
 pub mod project;
 pub mod semantic;

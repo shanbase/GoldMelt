@@ -16,7 +16,10 @@
   ],
   "main": "./extension.js",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.91.0"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^10.1.2"
   },
   "activationEvents": [
     "onLanguage:gold"
@@ -83,6 +86,7 @@
   },
   "files": [
     "extension.js",
+    "node_modules/**",
     "language-configuration.json",
     "syntaxes/**",
     "README.md",
