@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.4.1"
+  #define AppVersion "0.4.2"
 #endif
 #define LLVMVersion "23.1.7"
 #ifndef StageDir
@@ -136,18 +136,32 @@ end;
 
 procedure AddInstallDirectoryToUserPath;
 var
-  ExistingPath, InstallDirectory: string;
+  ExistingPath, NewPath, InstallDirectory, Remaining, Entry: string;
+  StartPosition, SeparatorPosition: Integer;
 begin
   InstallDirectory := ExpandConstant('{app}');
   if not RegQueryStringValue(HKCU, UserEnvironmentKey, 'Path', ExistingPath) then
     ExistingPath := '';
-  if Pos(';' + Lowercase(InstallDirectory) + ';', ';' + Lowercase(ExistingPath) + ';') = 0 then
+  NewPath := InstallDirectory;
+  StartPosition := 1;
+  while StartPosition <= Length(ExistingPath) do
   begin
-    if (ExistingPath <> '') and (ExistingPath[Length(ExistingPath)] <> ';') then
-      ExistingPath := ExistingPath + ';';
-    ExistingPath := ExistingPath + InstallDirectory;
-    RegWriteExpandStringValue(HKCU, UserEnvironmentKey, 'Path', ExistingPath);
+    Remaining := Copy(ExistingPath, StartPosition, Length(ExistingPath) - StartPosition + 1);
+    SeparatorPosition := Pos(';', Remaining);
+    if SeparatorPosition > 0 then
+    begin
+      Entry := Copy(Remaining, 1, SeparatorPosition - 1);
+      StartPosition := StartPosition + SeparatorPosition;
+    end
+    else
+    begin
+      Entry := Remaining;
+      StartPosition := Length(ExistingPath) + 1;
+    end;
+    if (Trim(Entry) <> '') and (Lowercase(Trim(Entry)) <> Lowercase(InstallDirectory)) then
+      NewPath := NewPath + ';' + Entry;
   end;
+  RegWriteExpandStringValue(HKCU, UserEnvironmentKey, 'Path', NewPath);
 end;
 
 procedure RemoveInstallDirectoryFromUserPath;

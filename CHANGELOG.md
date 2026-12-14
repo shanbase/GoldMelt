@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Put the GoldMelt install directory first on the user's `PATH`, so it wins over older Melt copies.
+
 ## 0.4.1
 
 - The Windows setup now offers LLVM 23.1.7 installation by default, verifies the official MSI with SHA-256, and prompts for elevation only to run LLVM's installer.

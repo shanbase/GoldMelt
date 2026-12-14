@@ -1,5 +1,9 @@
 # Gold and Melt implementation plan
 
+## 0.4.2 release
+
+- Prioritize the active GoldMelt installation on `PATH` so `melt --version` resolves to the installed release even when older Melt copies remain.
+
 ## 0.4.1 release
 
 - Make the Windows setup offer an authenticated LLVM/Clang installation by default so new users can build native Gold programs immediately.

@@ -26,7 +26,7 @@ melt run .melt/build/hello.exe
 
 `melt build` prints module loading, type checking, LLVM generation, Clang version, elapsed time, and the executable and LLVM IR paths. Add `--release` for Clang's `-O2` optimization. Use `-o PATH` to choose the executable path.
 
-On Windows, install the released setup package from [GoldMelt releases](https://github.com/shanbase/GoldMelt/releases). The per-user installer adds `melt` and `forge` to your user `PATH`, can install the Gold VS Code extension, and offers to download and install LLVM 23.1.7 for native builds. The LLVM component is selected by default, downloads the official 640 MB MSI with SHA-256 verification, and asks for administrator approval only when launching LLVM's installer. The VS Code extension provides local completions, hover help, signature help, navigation, and compiler diagnostics; Gold source stays on your computer.
+On Windows, install the released setup package from [GoldMelt releases](https://github.com/shanbase/GoldMelt/releases). The per-user installer adds `melt` and `forge` to your user `PATH` and prioritizes its directory over older Melt installs; it can install the Gold VS Code extension and offers to download and install LLVM 23.1.7 for native builds. The LLVM component is selected by default, downloads the official 640 MB MSI with SHA-256 verification, and asks for administrator approval only when launching LLVM's installer. The VS Code extension provides local completions, hover help, signature help, navigation, and compiler diagnostics; Gold source stays on your computer.
 
 ## Gold project and packages
 
