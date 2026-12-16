@@ -49,7 +49,8 @@ examples. They assume no prior programming experience.
 | `window_link.gold` | Minimal program proving the native `window` import links | No |
 | `operators.gold` | Bitwise operators (`&` `|` `^` `~` `<<` `>>`), hex literals, leading-dot floats, string ordering | No |
 | `args_demo.gold` | `arg_count()`/`arg_at(i)` command-line arguments and `exit(code)` (run via `melt run examples/args_demo.gold -- hello world`) | With args |
-| `collections.gold` | Foreach over arrays/strings, array equality and concatenation, string interpolation | No |
+| `collections.gold` | Foreach over arrays/strings, array equality/concat, string interpolation, `to_str(bool)` |
+| `maps.gold` | Map literals, indexing, insertion order, `map_*` builtins, `split_str`/`join_str` |
 | `packaged/src/main.gold` | A project entry point using a local package dependency | No |
 | `localmath/src/lib.gold` | A tiny library package (`square`, `double_square`) used by `packaged/` | Library (no `main`) |
 

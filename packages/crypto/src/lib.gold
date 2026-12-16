@@ -104,3 +104,23 @@ def sha256_hex(text: str) -> str:
 
 def sha256_file(path: str) -> str:
     return sha256_hex(read_file(path))
+
+def uuid_new() -> str:
+    # Random hyphenated hex identifier (version/variant bits set).
+    # Bytes come from rand_i64, so seed with rand_seed first (for
+    # example from time_seconds) if uniqueness across runs matters.
+    let digits: str = "0123456789abcdef"
+    let out: str = ""
+    let i: i64 = 0
+    while i < 16:
+        let byte: i64 = rand_i64(256)
+        if i == 6:
+            byte = (byte & 15) | 64
+        if i == 8:
+            byte = (byte & 63) | 128
+        if i == 4 or i == 6 or i == 8 or i == 10:
+            out += "-"
+        out += substr(digits, byte / 16, 1)
+        out += substr(digits, byte % 16, 1)
+        i += 1
+    return out

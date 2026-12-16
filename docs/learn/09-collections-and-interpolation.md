@@ -118,5 +118,42 @@ Output:
 2
 ```
 
+## Maps: keyed values
+
+A map literal `{"shan": 30, "gold": 2}` has type `{str: i64}` —
+string keys, one homogeneous value type. Indexing a missing key
+yields the zero value instead of trapping, assignment inserts or
+replaces, and foreach iterates keys in insertion order:
+
+```gold
+def main():
+    let ages: {str: i64} = {"shan": 30, "gold": 2}
+    print(len(ages))
+    print(ages["shan"])
+    print(ages["missing"])
+    ages["melt"] = 1
+    print(len(ages))
+    for k in ages:
+        print(k)
+```
+
+Output:
+
+```
+2
+30
+0
+3
+shan
+gold
+melt
+```
+
+Start empty with `map_new_i64()` (an empty `{}` literal is an error,
+like `[]`). `map_has_i64(m, k)`, `map_get_i64(m, k, fallback)`,
+`map_set_i64(m, k, v)` (returns whether the key was newly inserted),
+and `map_keys_i64(m)` give explicit control; the suffix matches the
+map's value type.
+
 The complete program is in `examples/collections.gold`; exact rules
 are in the [language reference](../language-spec.md).

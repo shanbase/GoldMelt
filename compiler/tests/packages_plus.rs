@@ -533,3 +533,70 @@ def main():
         "0\n0\n0\n1\n1\n1\n0\n",
     );
 }
+
+#[test]
+fn regex_package() {
+    run_project(
+        "regex",
+        r#"import regex
+def main():
+    print(regex.regex_test("[0-9]+", "abc123"))
+    print(regex.regex_test("^abc$", "abc"))
+    print(regex.regex_test("^abc$", "abcd"))
+    print(regex.regex_find("[aeiou]+", "queueing"))
+    print(regex.regex_full_match("\\d\\d\\d", "042"))
+    print(regex.regex_full_match("\\d\\d\\d", "42"))
+    print(regex.regex_replace("[0-9]", "a1b2c3", "*"))
+    print(regex.regex_count("a.c", "abc axc aac"))
+    print(regex.regex_test("colou?r", "color"))
+    print(regex.regex_find("\\s+", "a  b"))
+"#,
+        "1\n1\n0\nueuei\n1\n0\na*b*c*\n3\n1\n  \n",
+    );
+}
+
+#[test]
+fn crypto_uuid_shape() {
+    run_project(
+        "crypto",
+        r#"import crypto
+def main():
+    let u: str = crypto.uuid_new()
+    print(len(u))
+    print(substr(u, 8, 1) == "-")
+    print(substr(u, 13, 1) == "-")
+    print(substr(u, 14, 1) == "4")
+"#,
+        "36\n1\n1\n1\n",
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn process_new_functions() {
+    run_native(
+        r#"import process
+def main():
+    print(process.status("cmd /C exit 7"))
+    print(process.status("no-such-program-xyz-123"))
+    print(len(process.capture("cmd /C echo hello")))
+    print(len(process.which("cmd")) > 0)
+    print(process.which("no-such-program-xyz-123") == "")
+"#,
+        "7\n-1\n7\n1\n1\n",
+    );
+}
+
+#[test]
+fn net_offline_cases() {
+    run_native(
+        r#"import net
+def main():
+    print(net.connect("127.0.0.1", 1))
+    print(net.close())
+    print(net.write("x"))
+    print(net.close())
+"#,
+        "0\n0\n0\n0\n",
+    );
+}

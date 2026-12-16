@@ -3,6 +3,7 @@ pub mod cli;
 pub mod codegen;
 pub mod diagnostics;
 pub mod forge;
+pub mod format;
 pub mod intrinsics;
 pub mod lexer;
 pub mod lsp;

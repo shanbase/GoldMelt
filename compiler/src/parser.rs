@@ -43,6 +43,11 @@ impl Parser {
     }
 
     fn function(&mut self) -> Result<Function, Diagnostic> {
+        let mut doc_lines: Vec<String> = Vec::new();
+        while let Kind::DocComment(text) = self.current().kind.clone() {
+            doc_lines.push(text);
+            self.advance();
+        }
         let start = self
             .expect(
                 &Kind::Fn,
@@ -83,11 +88,36 @@ impl Parser {
             body,
             native: false,
             span: start,
+            doc: if doc_lines.is_empty() {
+                None
+            } else {
+                Some(doc_lines.join("\n"))
+            },
         })
     }
 
     fn type_name(&mut self) -> Result<Type, Diagnostic> {
         let token = self.current().clone();
+        if self.consume(&Kind::LBrace) {
+            let key = self.type_name()?;
+            if key != Type::Str {
+                return Err(Diagnostic {
+                    code: "E0243",
+                    message: "map keys must be `str`".to_owned(),
+                    span: token.span,
+                    help: Some("write map types like `{str: i64}`".to_owned()),
+                });
+            }
+            self.expect(&Kind::Colon, "expected `:` after map key type")?;
+            let value = self.type_name()?;
+            self.expect(&Kind::RBrace, "expected `}` after map value type")?;
+            return Type::map_of(value).ok_or_else(|| Diagnostic {
+                code: "E0243",
+                message: format!("map values of `{}` are not supported", value.source_name()),
+                span: token.span,
+                help: Some("map values can be i64, f64, bool, or str".to_owned()),
+            });
+        }
         if self.consume(&Kind::LBracket) {
             let element = self.type_name()?;
             self.expect(&Kind::RBracket, "expected `]` after array element type")?;
@@ -118,6 +148,7 @@ impl Parser {
     /// `elif` chain desugars into nested `if` statements in the else body.
     fn else_chain(&mut self) -> Result<Vec<Statement>, Diagnostic> {
         self.skip_newlines();
+        self.skip_docs();
         if self.at(&Kind::Elif) {
             let span = self.advance().span;
             let condition = self.expression(0)?;
@@ -153,12 +184,15 @@ impl Parser {
 
     fn block(&mut self) -> Result<Vec<Statement>, Diagnostic> {
         self.expect(&Kind::Newline, "expected a newline after `:`")?;
+        self.skip_docs();
         self.expect(&Kind::Indent, "expected an indented block")?;
         self.skip_newlines();
+        self.skip_docs();
         let mut statements = Vec::new();
         while !self.at(&Kind::Dedent) && !self.at(&Kind::Eof) {
             statements.push(self.statement()?);
             self.skip_newlines();
+            self.skip_docs();
         }
         self.expect(&Kind::Dedent, "expected the block to end")?;
         if statements.is_empty() {
@@ -463,6 +497,26 @@ impl Parser {
                 self.expect(&Kind::RBracket, "expected `]` after array elements")?;
                 ExpressionKind::Array(elements)
             }
+            Kind::LBrace => {
+                self.advance();
+                let mut entries = Vec::new();
+                if !self.at(&Kind::RBrace) {
+                    loop {
+                        let key = self.expression(0)?;
+                        self.expect(&Kind::Colon, "expected `:` after map key")?;
+                        let value = self.expression(0)?;
+                        entries.push((key, value));
+                        if !self.consume(&Kind::Comma) {
+                            break;
+                        }
+                        if self.at(&Kind::RBrace) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(&Kind::RBrace, "expected `}` after map entries")?;
+                ExpressionKind::Map(entries)
+            }
             Kind::True => {
                 self.advance();
                 ExpressionKind::Bool(true)
@@ -637,6 +691,11 @@ impl Parser {
     }
     fn skip_newlines(&mut self) {
         while self.consume(&Kind::Newline) {}
+    }
+    fn skip_docs(&mut self) {
+        while matches!(self.current().kind, Kind::DocComment(_)) {
+            self.advance();
+        }
     }
     fn error(&self, code: &'static str, message: &str, help: Option<&str>) -> Diagnostic {
         Diagnostic {

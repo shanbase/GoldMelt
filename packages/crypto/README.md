@@ -4,6 +4,7 @@ SHA-256 (FIPS 180-4) of a string's bytes, as lowercase hex, plus
 `sha256_file` for hashing a file's contents. Pure Gold; correct for
 ordinary payloads and files (messages of 512 MiB or more are not
 supported — the length field's high word is written as zero).
+`uuid_new()` returns a random hyphenated identifier.
 
 ```gold
 import crypto

@@ -16,6 +16,8 @@
 - More packages (0.1.0): `https` (HTTP(S) client over WinHTTP loaded at runtime; clean-failure stubs off Windows), `env` (variables, directories, platform), `url` (split URLs into parts, percent-encode/decode), and `base64` (RFC 4648 encode/decode + URL-safe variant) — each with `README.md`, `learn/`, and `doc/API.md`, mirrored in the Forge registry (sixteen hosted packages).
 - Membership and array growth: `x in xs` / substring checks (E0240), `push_i64`/`push_f64`/`push_bool`/`push_str` and `pop_*` builtins returning new arrays; `https` now follows redirects (301/302/303/307/308, up to 5 hops).
 - Five more packages (0.1.0): `path` (split/join paths), `args` (flag parsing over argv), `crypto` (SHA-256 hex of text and files), `toml` (flat-config subset reader), and `httpserver` (minimal HTTP/1.1 server on 127.0.0.1) — mirrored in the Forge registry (twenty-one hosted packages). The interpolation scanner is fuzz-covered (deterministic LCG test: lex/parse never panics).
+- Maps: `{str: T}` literals, indexing (missing key yields the zero value), insertion with `m[k] = v`, `len(m)`, foreach over keys in insertion order, and `map_new_*`/`map_has_*`/`map_get_*`/`map_set_*`/`map_keys_*` builtins (E0241/E0243/E0244). Plus `split_str`/`join_str` builtins, `///` doc comments (shown in LSP hover; goto-definition now covers locals too), and `melt fmt` (canonical layout, `--check` mode, E0600 refusal for `#` comments).
+- Three more packages (0.1.0): `process` (run programs, capture stdout/status, PATH lookup), `net` (TCP client), and `regex` (backtracking pattern engine); `crypto` gains `uuid_new()` — mirrored in the Forge registry (twenty-four hosted packages).
 
 ## 0.4.4
 

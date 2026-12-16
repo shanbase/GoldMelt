@@ -4,7 +4,9 @@ This reference describes the syntax Melt accepts, as implemented in
 `compiler/src/{lexer,parser,semantic,codegen}.rs`. Source files use `.gold`
 (preferred) or `.gld` (legacy). Indentation is spaces only — a tab used for
 indentation is error E0001. Blank lines and `#` comments are ignored anywhere
-outside a string literal.
+outside a string literal. Lines starting with `///` are doc comments:
+consecutive lines immediately above a function attach to it and show in
+editor hover (see the language server).
 
 ## Files, imports, functions
 
@@ -62,6 +64,7 @@ Unknown type names are still E0101.
 | Booleans | `True`/`False` and `true`/`false`. |
 | Strings | Double-quoted, single-line. Escapes are strict: `\n \r \t \0 \\ \" \{ \}` only — anything else is E0007, unterminated is E0005. `{expr}` holes interpolate `str`/`i64`/`f64`/`bool` values (E0239 otherwise; holes are full expressions starting with a name, number, `(`, or `-` — a `{` that does not start a valid hole is literal text, so JSON stays a plain string; nest interpolation through a helper function); `{{` is a literal brace (a lone `}` is plain text). |
 | Arrays | `[1, 2, 3]` infers the element type from the first element. Empty `[]` is always an error (E0219), even with an annotation. A trailing comma is allowed in array literals only — nowhere else in the language. |
+| Maps | `{"a": 1, "b": 2}` infers `{str: T}` from the first value's type; keys are `str`, values one homogeneous `i64`/`f64`/`bool`/`str` type (E0243 otherwise). Empty `{}` is always an error (E0241) — start empty with `map_new_i64()` and friends. Indexing a missing key yields the zero value (`0`, `0.0`, `false`, `""`); `m[k] = v` inserts or replaces. `len(m)` counts entries; `for k in m:` iterates keys in insertion order. `map_has_*` / `map_get_*` (with fallback) / `map_set_*` (returns whether the key was newly inserted) / `map_keys_*` come in per-value-type suffixed forms (E0244 on a mismatched map). Maps cannot be printed directly or compared. |
 
 There are no implicit conversions. Assigning an `i64` literal to an `f64`
 variable is a type error; use `to_f64(x)` / `to_i64(x)` (the latter
@@ -188,6 +191,8 @@ which accepts one or more space-separated arguments.)
 | `to_str` | `(i64 \| f64 \| bool) -> str` | Format a number, or `true`/`false` for a bool (E0235 otherwise) |
 | `new_i64` etc. | `(count: i64) -> [T]` | Zero-filled dynamic array; `[str]` starts as empty strings |
 | `substr` | `(s: str, start, count: i64) -> str` | Byte range, clamped |
+| `split_str` | `(s, sep: str) -> [str]` | Every occurrence splits (empty parts kept: `"a,"` → `["a", ""]`); empty `sep` splits into one-byte strings |
+| `join_str` | `(parts: [str], sep: str) -> str` | Elements joined with `sep` between them |
 | `chr` | `(code: i64) -> str` | Unicode code point as UTF-8; negative, surrogate, and > U+10FFFF codes become U+FFFD |
 | `read_file` | `(path: str) -> str` | Whole file, `""` when unreadable |
 | `write_file` / `append_file` | `(path, content: str) -> bool` | Success flag |

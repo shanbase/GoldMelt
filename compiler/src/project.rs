@@ -333,6 +333,7 @@ impl Loader {
                 body: Vec::new(),
                 native: true,
                 span,
+                doc: None,
             });
         }
         if !self
@@ -623,6 +624,12 @@ fn rewrite_expression(
                 rewrite_expression(element, prefix, root, local_names, imports, sources)?;
             }
         }
+        ExpressionKind::Map(entries) => {
+            for (key, value) in entries {
+                rewrite_expression(key, prefix, root, local_names, imports, sources)?;
+                rewrite_expression(value, prefix, root, local_names, imports, sources)?;
+            }
+        }
         ExpressionKind::Index { array, index } => {
             rewrite_expression(array, prefix, root, local_names, imports, sources)?;
             rewrite_expression(index, prefix, root, local_names, imports, sources)?;
@@ -823,6 +830,16 @@ fn stdlib_native(name: &str) -> Option<StdNative> {
             "httpserver",
             include_str!("../../packages/httpserver/Gold.toml"),
             include_str!("../../packages/httpserver/src/lib.rs"),
+        ),
+        "process" => (
+            "process",
+            include_str!("../../packages/process/Gold.toml"),
+            include_str!("../../packages/process/src/lib.rs"),
+        ),
+        "net" => (
+            "net",
+            include_str!("../../packages/net/Gold.toml"),
+            include_str!("../../packages/net/src/lib.rs"),
         ),
         _ => return None,
     };

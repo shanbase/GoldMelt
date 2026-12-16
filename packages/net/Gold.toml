@@ -1,0 +1,37 @@
+[package]
+name = "net"
+version = "0.1.0"
+
+# TCP client over std::net: connect, write, read lines or all,
+# close. Implemented in Rust (src/lib.rs).
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "connect"
+params = ["str", "i64"]
+returns = "bool"
+names = ["net"]
+
+[[native.function]]
+name = "write"
+params = ["str"]
+returns = "bool"
+names = ["net"]
+
+[[native.function]]
+name = "read_line"
+returns = "str"
+names = ["net"]
+
+[[native.function]]
+name = "read_all"
+returns = "str"
+names = ["net"]
+
+[[native.function]]
+name = "close"
+returns = "bool"
+names = ["net"]

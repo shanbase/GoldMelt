@@ -86,10 +86,22 @@ native libraries. Everything else under
 
 Starts the language server on stdio (used by the VS Code extension; see
 [vscode-gold/README.md](../vscode-gold/README.md)). Capabilities:
-completion (triggers `.`, `(`, `:`), hover, definition, signature help,
-document symbols, full-document sync, and publish-diagnostics (parse errors
-always; semantic check for documents without imports — cross-file checking
-is the extension's `melt check` path).
+completion (triggers `.`, `(`, `:`), hover (including `///` doc comments
+attached to functions), definition (functions and local variables),
+signature help, document symbols, full-document sync, and
+publish-diagnostics (parse errors always; semantic check for documents
+without imports — cross-file checking is the extension's `melt check`
+path).
+
+## `melt fmt [FILES...] [--check]`
+
+Formats Gold sources to canonical layout in place (4-space indent, one
+statement per line, `def name(...) -> T:` signatures, minimal precedence
+parentheses). With no files it formats the project entry point.
+`--check` prints `[melt] would reformat <path>` for each file that would
+change and exits nonzero without writing. Files containing `#` comments
+are refused with E0600 (comments are not preserved yet); `///` doc
+comments are kept.
 
 ## Source paths
 

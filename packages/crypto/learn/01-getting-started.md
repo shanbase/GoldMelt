@@ -27,4 +27,24 @@ Things to notice:
 - Pure Gold means no native dependency — ideal for small inputs and
   tools; expect modest speed on very large files.
 
+## Random identifiers
+
+`uuid_new()` returns a 36-character hyphenated hex identifier
+(version/variant bits set). Bytes come from `rand_i64`, so seed with
+`rand_seed(...)` first if uniqueness across runs matters:
+
+```gold
+import crypto
+
+def main():
+    let id: str = crypto.uuid_new()
+    print(len(id))
+```
+
+Output:
+
+```
+36
+```
+
 Next: [../doc/API.md](../doc/API.md).

@@ -23,6 +23,8 @@ pub struct Function {
     /// Calls link against a symbol exported by a compiled Rust/C library.
     pub native: bool,
     pub span: Span,
+    /// Documentation from `///` lines immediately above the declaration.
+    pub doc: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +44,10 @@ pub enum Type {
     ArrayF64,
     ArrayBool,
     ArrayStr,
+    MapStrI64,
+    MapStrF64,
+    MapStrBool,
+    MapStrStr,
     Unit,
 }
 
@@ -109,6 +115,7 @@ pub enum ExpressionKind {
     Bool(bool),
     String(String),
     Array(Vec<Expression>),
+    Map(Vec<(Expression, Expression)>),
     Name(String),
     Index {
         array: Box<Expression>,
@@ -169,6 +176,10 @@ impl Type {
             Type::ArrayF64 => "[f64]",
             Type::ArrayBool => "[bool]",
             Type::ArrayStr => "[str]",
+            Type::MapStrI64 => "{str: i64}",
+            Type::MapStrF64 => "{str: f64}",
+            Type::MapStrBool => "{str: bool}",
+            Type::MapStrStr => "{str: str}",
             Type::Unit => "unit",
         }
     }
@@ -189,6 +200,26 @@ impl Type {
             Type::F64 => Some(Type::ArrayF64),
             Type::Bool => Some(Type::ArrayBool),
             Type::Str => Some(Type::ArrayStr),
+            _ => None,
+        }
+    }
+
+    pub fn map_value(self) -> Option<Type> {
+        match self {
+            Type::MapStrI64 => Some(Type::I64),
+            Type::MapStrF64 => Some(Type::F64),
+            Type::MapStrBool => Some(Type::Bool),
+            Type::MapStrStr => Some(Type::Str),
+            _ => None,
+        }
+    }
+
+    pub fn map_of(value: Type) -> Option<Type> {
+        match value {
+            Type::I64 => Some(Type::MapStrI64),
+            Type::F64 => Some(Type::MapStrF64),
+            Type::Bool => Some(Type::MapStrBool),
+            Type::Str => Some(Type::MapStrStr),
             _ => None,
         }
     }

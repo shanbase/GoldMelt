@@ -1,0 +1,28 @@
+[package]
+name = "process"
+version = "0.1.0"
+
+# Run external programs and capture stdout / exit status, plus a
+# PATH lookup. Implemented in Rust (src/lib.rs) with std::process.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "capture"
+params = ["str"]
+returns = "str"
+names = ["process"]
+
+[[native.function]]
+name = "status"
+params = ["str"]
+returns = "i64"
+names = ["process"]
+
+[[native.function]]
+name = "which"
+params = ["str"]
+returns = "str"
+names = ["process"]

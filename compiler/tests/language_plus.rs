@@ -266,3 +266,85 @@ fn interpolation_scanner_never_panics() {
 fn array_equality_requires_matching_types() {
     build_expect_error("def main():\n    print([1] == [\"a\"])\n", "E0211");
 }
+
+#[test]
+fn doc_comments_parse_and_attach() {
+    let src = "/// hello docs\n/// second line\ndef main():\n    /// inner note\n    print(1)\n";
+    let tokens = melt::lexer::lex_with_source_id(src, 0)
+        .ok()
+        .expect("lex failed");
+    let prog = melt::parser::parse(tokens).ok().expect("parse failed");
+    assert_eq!(
+        prog.functions[0].doc.as_deref(),
+        Some("hello docs\nsecond line")
+    );
+}
+
+#[test]
+fn split_str_and_join_str() {
+    let dir = temporary_dir();
+    let executable = build_source(
+        &dir,
+        "def main():\n    let parts: [str] = split_str(\"a,b,c\", \",\")\n    print(len(parts))\n    print(parts[1])\n    print(join_str(parts, \"-\"))\n    print(len(split_str(\"a,\", \",\")))\n    print(len(split_str(\"abc\", \"\")))\n    print(join_str(new_str(0), \"-\") == \"\")\n",
+    );
+    let run = Command::new(&executable).output().unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "3\nb\na-b-c\n2\n3\n1\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn split_join_errors() {
+    build_expect_error("def main():\n    print(split_str(\"a\"))\n", "E0227");
+    build_expect_error("def main():\n    print(join_str(\"a\", \"-\"))\n", "E0214");
+}
+
+#[test]
+fn maps_literals_index_and_builtins() {
+    let dir = temporary_dir();
+    let executable = build_source(
+        &dir,
+        "def getval(m: {str: i64}, key: str) -> i64:\n    return m[key]\n\ndef main():\n    let ages: {str: i64} = {\"shan\": 30, \"gold\": 2}\n    print(len(ages))\n    print(ages[\"shan\"])\n    print(ages[\"missing\"])\n    print(getval(ages, \"gold\"))\n    print(map_has_i64(ages, \"shan\"))\n    print(map_get_i64(ages, \"nope\", 99))\n    ages[\"melt\"] = 1\n    ages[\"shan\"] = 31\n    print(ages[\"shan\"])\n    print(map_set_i64(ages, \"new\", 5))\n    print(map_set_i64(ages, \"new\", 6))\n    let keys: [str] = map_keys_i64(ages)\n    print(keys[0])\n    for k in ages:\n        print(k)\n    let scores: {str: str} = {\"a\": \"alpha\"}\n    print(scores[\"a\"])\n    print(scores[\"zz\"] == \"\")\n    let empty: {str: i64} = map_new_i64()\n    print(len(empty))\n    let flags: {str: bool} = {\"on\": True}\n    print(flags[\"on\"])\n    print(flags[\"off\"])\n",
+    );
+    let run = Command::new(&executable).output().unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(
+        stdout,
+        "2\n30\n0\n2\n1\n99\n31\n1\n0\nshan\nshan\ngold\nmelt\nnew\nalpha\n1\n0\n1\n0\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn map_errors() {
+    build_expect_error("def main():\n    let m = {}\n", "E0241");
+    build_expect_error(
+        "def main():\n    let m: {str: i64} = {\"a\": 1}\n    print(map_get_str(m, \"a\", \"x\"))\n",
+        "E0244",
+    );
+    build_expect_error(
+        "def main():\n    let m: {str: i64} = {\"a\": 1}\n    print(m[1])\n",
+        "E0214",
+    );
+    build_expect_error("def main():\n    let m: {i64: i64} = {}\n", "E0243");
+}
+
+#[test]
+fn formatter_canonicalizes_and_is_idempotent() {
+    let messy = "def add(a: i64,b: i64)->i64:\n        let t: i64=a+b\n        return t\ndef main():\n    print(add(1,2))\n";
+    let formatted = melt::format::format_source(messy)
+        .ok()
+        .expect("format failed");
+    assert_eq!(
+        formatted,
+        "def add(a: i64, b: i64) -> i64:\n    let t: i64 = a + b\n    return t\n\ndef main() -> unit:\n    print(add(1, 2))\n"
+    );
+    let twice = melt::format::format_source(&formatted)
+        .ok()
+        .expect("reformat failed");
+    assert_eq!(formatted, twice);
+    let commented = melt::format::format_source("def main():\n    # a note\n    print(1)\n");
+    assert!(commented.is_err());
+}

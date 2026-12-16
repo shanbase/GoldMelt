@@ -26,6 +26,13 @@
 #define GOLD_KIND_ARRAY_F64 3
 #define GOLD_KIND_ARRAY_BOOL 4
 #define GOLD_KIND_ARRAY_STR 5
+#define GOLD_KIND_MAP_I64 10
+#define GOLD_KIND_MAP_F64 11
+#define GOLD_KIND_MAP_BOOL 12
+#define GOLD_KIND_MAP_STR 13
+
+void *__gold_map_new(int64_t hint, int64_t element_size);
+int64_t __gold_map_put(void *map, const char *key, int64_t bits, int64_t element_size, int64_t kind);
 
 static int gold_is_heap_string(const char *text) {
     return *(const int64_t *)(text - 16) == GOLD_STR_MAGIC;
@@ -48,6 +55,20 @@ void __gold_drop(void *value, int64_t kind) {
         for (int64_t index = 0; index < count; index++) {
             __gold_drop(elements[index], GOLD_KIND_STRING);
         }
+    }
+    if (kind >= GOLD_KIND_MAP_I64) {
+        /* Maps own their key strings (and value strings for MAP_STR). */
+        int64_t count = *(int64_t *)value;
+        void **keys = (void **)*((void **)((char *)value + 16));
+        void **vals = (void **)*((void **)((char *)value + 24));
+        for (int64_t index = 0; index < count; index++) {
+            __gold_drop(keys[index], GOLD_KIND_STRING);
+            if (kind == GOLD_KIND_MAP_STR) {
+                __gold_drop(vals[index], GOLD_KIND_STRING);
+            }
+        }
+        free(keys);
+        free(vals);
     }
     free(value);
 }
@@ -107,6 +128,20 @@ void *__gold_clone(void *value, int64_t kind) {
         int64_t length = (int64_t)strlen((const char *)value) + 1;
         char *copy = (char *)__gold_str_alloc(length);
         memcpy(copy, value, (size_t)length);
+        return copy;
+    }
+
+    if (kind >= GOLD_KIND_MAP_I64) {
+        int64_t count = *(int64_t *)value;
+        int64_t element_size = kind == GOLD_KIND_MAP_BOOL ? 1 : 8;
+        void *copy = __gold_map_new(count, element_size);
+        void **keys = (void **)*((void **)((char *)value + 16));
+        char *vals = (char *)*((void **)((char *)value + 24));
+        for (int64_t index = 0; index < count; index++) {
+            int64_t bits = 0;
+            memcpy(&bits, vals + (size_t)index * (size_t)element_size, (size_t)element_size);
+            __gold_map_put(copy, (const char *)keys[index], bits, element_size, kind);
+        }
         return copy;
     }
 
@@ -262,6 +297,197 @@ void *__gold_array_pop(void *array, int64_t element_size, int64_t fill_strings) 
                 elements[index] = __gold_clone(elements[index], GOLD_KIND_STRING);
             }
         }
+    }
+    return result;
+}
+
+static char *gold_dup_range(const char *start, int64_t length) {
+    char *copy = (char *)__gold_str_alloc(length + 1);
+    memcpy(copy, start, (size_t)length);
+    copy[length] = '\0';
+    return copy;
+}
+
+/* Split text on every occurrence of sep (kept-empty parts included,
+ * so "a," splits to ["a", ""]). An empty separator splits into
+ * one-byte strings. Returns a [str] array. */
+void *__gold_str_split(const char *text, const char *sep) {
+    int64_t text_len = (int64_t)strlen(text);
+    int64_t sep_len = (int64_t)strlen(sep);
+    int64_t count = 1;
+    if (sep_len == 0) {
+        count = text_len;
+    } else if (sep_len <= text_len) {
+        int64_t i = 0;
+        while (i + sep_len <= text_len) {
+            if (memcmp(text + i, sep, (size_t)sep_len) == 0) {
+                count += 1;
+                i += sep_len;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    void *result = __gold_array_new(count, 8, 0);
+    void **elements = (void **)*(void **)((char *)result + 8);
+    if (sep_len == 0) {
+        for (int64_t index = 0; index < count; index++) {
+            elements[index] = gold_dup_range(text + index, 1);
+        }
+        return result;
+    }
+    int64_t slot = 0;
+    int64_t start = 0;
+    int64_t i = 0;
+    while (i + sep_len <= text_len) {
+        if (memcmp(text + i, sep, (size_t)sep_len) == 0) {
+            elements[slot] = gold_dup_range(text + start, i - start);
+            slot += 1;
+            start = i + sep_len;
+            i = start;
+        } else {
+            i += 1;
+        }
+    }
+    elements[slot] = gold_dup_range(text + start, text_len - start);
+    return result;
+}
+
+/* Join a [str] array with sep between elements (no leading or
+ * trailing separator). Returns an owned string. */
+char *__gold_str_join(void *array, const char *sep) {
+    int64_t count = *(int64_t *)array;
+    void **elements = (void **)*(void **)((char *)array + 8);
+    int64_t sep_len = (int64_t)strlen(sep);
+    int64_t total = 0;
+    for (int64_t index = 0; index < count; index++) {
+        total += (int64_t)strlen((const char *)elements[index]);
+    }
+    if (count > 1) {
+        total += sep_len * (count - 1);
+    }
+    char *out = (char *)__gold_str_alloc(total + 1);
+    char *cursor = out;
+    for (int64_t index = 0; index < count; index++) {
+        if (index > 0) {
+            memcpy(cursor, sep, (size_t)sep_len);
+            cursor += sep_len;
+        }
+        int64_t len = (int64_t)strlen((const char *)elements[index]);
+        memcpy(cursor, elements[index], (size_t)len);
+        cursor += len;
+    }
+    *cursor = '\0';
+    return out;
+}
+
+/*
+ * Maps: insertion-ordered key/value stores with string keys.
+ * Layout: [i64 count][i64 capacity][ptr keys][ptr values], where keys
+ * is a char* array and values are homogeneously typed slots. Keys and
+ * MAP_STR values are cloned on put/get so callers keep ownership of
+ * their strings. A missing key reads as the caller's fallback bits
+ * (zero value for plain indexing).
+ */
+void *__gold_map_new(int64_t hint, int64_t element_size) {
+    int64_t capacity = hint > 0 ? hint * 2 : 4;
+    int64_t *obj = (int64_t *)malloc(32);
+    void **keys = (void **)malloc((size_t)capacity * sizeof(void *));
+    char *vals = (char *)malloc((size_t)capacity * (size_t)element_size);
+    if (!obj || !keys || !vals) {
+        abort();
+    }
+    memset(keys, 0, (size_t)capacity * sizeof(void *));
+    memset(vals, 0, (size_t)capacity * (size_t)element_size);
+    obj[0] = 0;
+    obj[1] = capacity;
+    *(void **)((char *)obj + 16) = keys;
+    *(void **)((char *)obj + 24) = vals;
+    return obj;
+}
+
+static int64_t gold_map_find(void *map, const char *key) {
+    int64_t count = *(int64_t *)map;
+    void **keys = (void **)*((void **)((char *)map + 16));
+    for (int64_t index = 0; index < count; index++) {
+        if (strcmp((const char *)keys[index], key) == 0) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+int64_t __gold_map_has(void *map, const char *key) {
+    return gold_map_find(map, key) >= 0 ? 1 : 0;
+}
+
+int64_t __gold_map_get(void *map, const char *key, int64_t fallback, int64_t element_size, int64_t kind) {
+    int64_t index = gold_map_find(map, key);
+    if (index < 0) {
+        return fallback;
+    }
+    char *vals = (char *)*((void **)((char *)map + 24));
+    if (kind == GOLD_KIND_MAP_STR) {
+        void *found = ((void **)vals)[index];
+        return (int64_t)(intptr_t)__gold_clone(found, GOLD_KIND_STRING);
+    }
+    int64_t bits = 0;
+    memcpy(&bits, vals + (size_t)index * (size_t)element_size, (size_t)element_size);
+    return bits;
+}
+
+int64_t __gold_map_put(void *map, const char *key, int64_t bits, int64_t element_size, int64_t kind) {
+    int64_t index = gold_map_find(map, key);
+    void **keys = (void **)*((void **)((char *)map + 16));
+    char *vals = (char *)*((void **)((char *)map + 24));
+    if (index >= 0) {
+        if (kind == GOLD_KIND_MAP_STR) {
+            __gold_drop(((void **)vals)[index], GOLD_KIND_STRING);
+            ((void **)vals)[index] = __gold_clone((void *)(intptr_t)bits, GOLD_KIND_STRING);
+        } else {
+            memcpy(vals + (size_t)index * (size_t)element_size, &bits, (size_t)element_size);
+        }
+        return 0;
+    }
+    int64_t count = *(int64_t *)map;
+    int64_t capacity = *(int64_t *)((char *)map + 8);
+    if (count >= capacity) {
+        int64_t new_capacity = capacity > 0 ? capacity * 2 : 4;
+        void **new_keys = (void **)malloc((size_t)new_capacity * sizeof(void *));
+        char *new_vals = (char *)malloc((size_t)new_capacity * (size_t)element_size);
+        if (!new_keys || !new_vals) {
+            abort();
+        }
+        memcpy(new_keys, keys, (size_t)count * sizeof(void *));
+        memset(new_keys + count, 0, (size_t)(new_capacity - count) * sizeof(void *));
+        memcpy(new_vals, vals, (size_t)count * (size_t)element_size);
+        memset(new_vals + (size_t)count * (size_t)element_size, 0,
+               (size_t)(new_capacity - count) * (size_t)element_size);
+        free(keys);
+        free(vals);
+        *(int64_t *)((char *)map + 8) = new_capacity;
+        *(void **)((char *)map + 16) = new_keys;
+        *(void **)((char *)map + 24) = new_vals;
+        keys = new_keys;
+        vals = new_vals;
+    }
+    keys[count] = __gold_clone((void *)key, GOLD_KIND_STRING);
+    if (kind == GOLD_KIND_MAP_STR) {
+        ((void **)vals)[count] = __gold_clone((void *)(intptr_t)bits, GOLD_KIND_STRING);
+    } else {
+        memcpy(vals + (size_t)count * (size_t)element_size, &bits, (size_t)element_size);
+    }
+    *(int64_t *)map = count + 1;
+    return 1;
+}
+
+void *__gold_map_keys(void *map) {
+    int64_t count = *(int64_t *)map;
+    void *result = __gold_array_new(count, 8, 0);
+    void **elements = (void **)*(void **)((char *)result + 8);
+    void **keys = (void **)*((void **)((char *)map + 16));
+    for (int64_t index = 0; index < count; index++) {
+        elements[index] = __gold_clone(keys[index], GOLD_KIND_STRING);
     }
     return result;
 }

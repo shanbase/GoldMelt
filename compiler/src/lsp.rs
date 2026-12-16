@@ -11,7 +11,11 @@ use std::{
 use lsp_server::{Connection, Message, Notification, Response};
 use serde_json::{Value, json};
 
-use crate::{ast::Program, lexer, parser, semantic};
+use crate::{
+    ast::{Program, Statement, StatementKind},
+    lexer::{self, Span},
+    parser, semantic,
+};
 
 #[derive(Clone)]
 struct Document {
@@ -376,7 +380,12 @@ fn hover(params: &Value, documents: &HashMap<String, Document>) -> Value {
                 .join(", "),
             function.return_type.source_name()
         );
-        return json!({"contents":{"kind":"markdown","value":format!("```gold\n{signature}\n```")}});
+        let mut value = format!("```gold\n{signature}\n```");
+        if let Some(doc) = &function.doc {
+            value.push_str("\n\n");
+            value.push_str(doc);
+        }
+        return json!({"contents":{"kind":"markdown","value":value}});
     }
     if let Some(path) = file_uri_to_path(&doc_uri)
         && let Ok(loaded) = crate::project::load_program(&path)
@@ -397,7 +406,12 @@ fn hover(params: &Value, documents: &HashMap<String, Document>) -> Value {
                 .join(", "),
             function.return_type.source_name()
         );
-        return json!({"contents":{"kind":"markdown","value":format!("```gold\n{signature}\n```")}});
+        let mut value = format!("```gold\n{signature}\n```");
+        if let Some(doc) = &function.doc {
+            value.push_str("\n\n");
+            value.push_str(doc);
+        }
+        return json!({"contents":{"kind":"markdown","value":value}});
     }
     let builtin = match word.as_str() {
         "print" => Some("print(value) -> unit"),
@@ -437,6 +451,32 @@ fn definition(params: &Value, documents: &HashMap<String, Document>) -> Value {
         );
         return location_value(&doc_uri, line, start, function.name.chars().count());
     }
+    if let Ok(program) = parse(&doc.text) {
+        let cursor_line = params["position"]["line"].as_u64().unwrap_or(0) as usize + 1;
+        let mut candidates: Vec<&crate::ast::Function> = Vec::new();
+        if let Some(containing) = program
+            .functions
+            .iter()
+            .rev()
+            .find(|f| f.span.line <= cursor_line)
+        {
+            candidates.push(containing);
+        }
+        candidates.extend(program.functions.iter());
+        for function in &candidates {
+            let found = function
+                .parameters
+                .iter()
+                .find(|param| param.name == word)
+                .map(|param| param.span)
+                .or_else(|| find_var_in_stmts(&function.body, &word));
+            if let Some(span) = found {
+                let line = span.line.saturating_sub(1);
+                let start = name_column(&doc.text, line, span.column.saturating_sub(1), &word);
+                return location_value(&doc_uri, line, start, word.chars().count());
+            }
+        }
+    }
     let Some(path) = file_uri_to_path(&doc_uri) else {
         return Value::Null;
     };
@@ -467,6 +507,43 @@ fn definition(params: &Value, documents: &HashMap<String, Document>) -> Value {
         start,
         function.name.chars().count(),
     )
+}
+
+fn find_var_in_stmts(stmts: &[Statement], word: &str) -> Option<Span> {
+    for stmt in stmts {
+        match &stmt.kind {
+            StatementKind::Let { name, .. } if name == word => return Some(stmt.span),
+            StatementKind::ForRange { variable, .. } | StatementKind::ForEach { variable, .. }
+                if variable == word =>
+            {
+                return Some(stmt.span);
+            }
+            StatementKind::ForRange { body, .. } | StatementKind::ForEach { body, .. } => {
+                if let Some(span) = find_var_in_stmts(body, word) {
+                    return Some(span);
+                }
+            }
+            StatementKind::While { body, .. } => {
+                if let Some(span) = find_var_in_stmts(body, word) {
+                    return Some(span);
+                }
+            }
+            StatementKind::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                if let Some(span) = find_var_in_stmts(then_body, word) {
+                    return Some(span);
+                }
+                if let Some(span) = find_var_in_stmts(else_body, word) {
+                    return Some(span);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn location_value(uri: &str, line: usize, start: usize, length: usize) -> Value {

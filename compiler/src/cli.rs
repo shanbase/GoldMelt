@@ -83,6 +83,14 @@ enum Commands {
     Clean,
     /// Start the local Language Server Protocol service (stdio).
     Lsp,
+    /// Format Gold source files in place (canonical layout; `#` comments are refused, see E0600).
+    Fmt {
+        /// Files to format; defaults to the project entry point.
+        files: Vec<PathBuf>,
+        /// Report files that would change and exit nonzero, without writing.
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 struct CheckedProgram {
@@ -197,6 +205,34 @@ fn run(cli: Cli) -> Result<(), diagnostics::MeltError> {
             println!("[melt] cleaned .melt/build");
         }
         Some(Commands::Lsp) => crate::lsp::run().map_err(diagnostics::MeltError::Io)?,
+        Some(Commands::Fmt { files, check }) => {
+            let mut targets: Vec<PathBuf> = Vec::new();
+            if files.is_empty() {
+                targets.push(resolve_source(None, false)?);
+            } else {
+                for file in &files {
+                    targets.push(resolve_local_source(file, false));
+                }
+            }
+            let mut changed = false;
+            for path in &targets {
+                let source = fs::read_to_string(path)?;
+                let formatted = crate::format::format_source(&source)
+                    .map_err(|diagnostic| diagnostics::MeltError::Io(diagnostic.to_string()))?;
+                if formatted != source {
+                    changed = true;
+                    if check {
+                        println!("[melt] would reformat {}", path.display());
+                    } else {
+                        fs::write(path, &formatted)?;
+                        println!("[melt] formatted {}", path.display());
+                    }
+                }
+            }
+            if check && changed {
+                return Err(diagnostics::MeltError::Child(1));
+            }
+        }
         None => Cli::command()
             .print_help()
             .map_err(diagnostics::MeltError::from)?,

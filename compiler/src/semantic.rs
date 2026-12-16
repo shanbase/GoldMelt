@@ -56,6 +56,8 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
                 | "new_bool"
                 | "new_str"
                 | "substr"
+                | "split_str"
+                | "join_str"
                 | "read_file"
                 | "write_file"
                 | "append_file"
@@ -78,6 +80,26 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
                 | "pop_f64"
                 | "pop_bool"
                 | "pop_str"
+                | "map_new_i64"
+                | "map_new_f64"
+                | "map_new_bool"
+                | "map_new_str"
+                | "map_has_i64"
+                | "map_has_f64"
+                | "map_has_bool"
+                | "map_has_str"
+                | "map_get_i64"
+                | "map_get_f64"
+                | "map_get_bool"
+                | "map_get_str"
+                | "map_set_i64"
+                | "map_set_f64"
+                | "map_set_bool"
+                | "map_set_str"
+                | "map_keys_i64"
+                | "map_keys_f64"
+                | "map_keys_bool"
+                | "map_keys_str"
         ) || math_builtin(&function.name).is_some()
         {
             return Err(error(
@@ -209,24 +231,37 @@ fn check_block(
                 value,
             } => {
                 let array_type = expression_type(array, names, functions, moved, borrowed, false)?;
-                let element_type = array_type.array_element().ok_or_else(|| {
-                    error(
-                        "E0218",
-                        "index assignment requires an array",
-                        array.span,
-                        None,
-                    )
-                })?;
-                expect_type(
-                    Type::I64,
-                    expression_type(index, names, functions, moved, borrowed, false)?,
-                    index.span,
-                )?;
-                expect_type(
-                    element_type,
-                    expression_type(value, names, functions, moved, borrowed, true)?,
-                    value.span,
-                )?;
+                if let Some(value_type) = array_type.map_value() {
+                    expect_type(
+                        Type::Str,
+                        expression_type(index, names, functions, moved, borrowed, false)?,
+                        index.span,
+                    )?;
+                    expect_type(
+                        value_type,
+                        expression_type(value, names, functions, moved, borrowed, true)?,
+                        value.span,
+                    )?;
+                } else {
+                    let element_type = array_type.array_element().ok_or_else(|| {
+                        error(
+                            "E0218",
+                            "index assignment requires an array",
+                            array.span,
+                            None,
+                        )
+                    })?;
+                    expect_type(
+                        Type::I64,
+                        expression_type(index, names, functions, moved, borrowed, false)?,
+                        index.span,
+                    )?;
+                    expect_type(
+                        element_type,
+                        expression_type(value, names, functions, moved, borrowed, true)?,
+                        value.span,
+                    )?;
+                }
             }
             StatementKind::Return(value) => {
                 match (function.return_type, value) {
@@ -367,11 +402,12 @@ fn check_block(
                 let element_ty = match iterable_ty.array_element() {
                     Some(element) => element,
                     None if iterable_ty == Type::Str => Type::I64,
+                    None if iterable_ty.map_value().is_some() => Type::Str,
                     None => {
                         return Err(error(
                             "E0238",
                             format!(
-                                "`for` expects an array or str to iterate, found `{}`",
+                                "`for` expects an array, str, or map to iterate, found `{}`",
                                 iterable_ty.source_name()
                             ),
                             iterable.span,
@@ -500,6 +536,40 @@ fn expression_type(
                 )?;
             }
             Ok(array_type)
+        }
+        ExpressionKind::Map(entries) => {
+            let Some((_, first_value)) = entries.first() else {
+                return Err(error(
+                    "E0241",
+                    "cannot infer the type of an empty map",
+                    expression.span,
+                    Some("add at least one entry, or start with map_new_i64()"),
+                ));
+            };
+            for (key, _) in entries {
+                expect_type(
+                    Type::Str,
+                    expression_type(key, names, functions, moved, borrowed, true)?,
+                    key.span,
+                )?;
+            }
+            let value_type = expression_type(first_value, names, functions, moved, borrowed, true)?;
+            let map_type = Type::map_of(value_type).ok_or_else(|| {
+                error(
+                    "E0243",
+                    format!("maps of `{}` are not supported", value_type.source_name()),
+                    first_value.span,
+                    None,
+                )
+            })?;
+            for (_, value) in &entries[1..] {
+                expect_type(
+                    value_type,
+                    expression_type(value, names, functions, moved, borrowed, true)?,
+                    value.span,
+                )?;
+            }
+            Ok(map_type)
         }
         ExpressionKind::Name(name) => {
             let ty = names.get(name).copied().ok_or_else(|| {
@@ -652,6 +722,14 @@ fn expression_type(
         }
         ExpressionKind::Index { array, index } => {
             let array_type = expression_type(array, names, functions, moved, borrowed, false)?;
+            if let Some(value_type) = array_type.map_value() {
+                expect_type(
+                    Type::Str,
+                    expression_type(index, names, functions, moved, borrowed, false)?,
+                    index.span,
+                )?;
+                return Ok(value_type);
+            }
             // Strings index bytes: s[i] yields the i64 value of one byte.
             let element_type = if array_type == Type::Str {
                 Type::I64
@@ -796,12 +874,12 @@ fn expression_type(
                     ));
                 }
                 let ty = expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
-                if ty.array_element().is_some() || ty == Type::Str {
+                if ty.array_element().is_some() || ty == Type::Str || ty.map_value().is_some() {
                     return Ok(Type::I64);
                 }
                 return Err(error(
                     "E0223",
-                    "`len` expects an array or string",
+                    "`len` expects an array, string, or map",
                     arguments[0].span,
                     None,
                 ));
@@ -845,6 +923,48 @@ fn expression_type(
                     Type::I64,
                     expression_type(&arguments[2], names, functions, moved, borrowed, false)?,
                     arguments[2].span,
+                )?;
+                return Ok(Type::Str);
+            }
+            if name == "split_str" {
+                if arguments.len() != 2 {
+                    return Err(error(
+                        "E0227",
+                        format!("`split_str` expects 2 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::Str,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                expect_type(
+                    Type::Str,
+                    expression_type(&arguments[1], names, functions, moved, borrowed, false)?,
+                    arguments[1].span,
+                )?;
+                return Ok(Type::ArrayStr);
+            }
+            if name == "join_str" {
+                if arguments.len() != 2 {
+                    return Err(error(
+                        "E0227",
+                        format!("`join_str` expects 2 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::ArrayStr,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                expect_type(
+                    Type::Str,
+                    expression_type(&arguments[1], names, functions, moved, borrowed, false)?,
+                    arguments[1].span,
                 )?;
                 return Ok(Type::Str);
             }
@@ -971,6 +1091,109 @@ fn expression_type(
                     arguments[0].span,
                 )?;
                 return Ok(arr_ty);
+            }
+            if matches!(
+                name.as_str(),
+                "map_new_i64" | "map_new_f64" | "map_new_bool" | "map_new_str"
+            ) {
+                if !arguments.is_empty() {
+                    return Err(error(
+                        "E0227",
+                        format!("`{name}` expects 0 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let value_ty = match name.as_str() {
+                    "map_new_i64" => Type::I64,
+                    "map_new_f64" => Type::F64,
+                    "map_new_bool" => Type::Bool,
+                    _ => Type::Str,
+                };
+                return Ok(Type::map_of(value_ty).unwrap());
+            }
+            if matches!(
+                name.as_str(),
+                "map_has_i64"
+                    | "map_has_f64"
+                    | "map_has_bool"
+                    | "map_has_str"
+                    | "map_get_i64"
+                    | "map_get_f64"
+                    | "map_get_bool"
+                    | "map_get_str"
+                    | "map_set_i64"
+                    | "map_set_f64"
+                    | "map_set_bool"
+                    | "map_set_str"
+                    | "map_keys_i64"
+                    | "map_keys_f64"
+                    | "map_keys_bool"
+                    | "map_keys_str"
+            ) {
+                let is_get = name.contains("_get_");
+                let is_set = name.contains("_set_");
+                let is_keys = name.contains("_keys_");
+                let expected_args = if is_get || is_set {
+                    3
+                } else if is_keys {
+                    1
+                } else {
+                    2
+                };
+                if arguments.len() != expected_args {
+                    return Err(error(
+                        "E0227",
+                        format!(
+                            "`{name}` expects {expected_args} arguments, found {}",
+                            arguments.len()
+                        ),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let value_ty = match name.as_str() {
+                    n if n.ends_with("_i64") => Type::I64,
+                    n if n.ends_with("_f64") => Type::F64,
+                    n if n.ends_with("_bool") => Type::Bool,
+                    _ => Type::Str,
+                };
+                let expected_map = Type::map_of(value_ty).unwrap();
+                let map_arg_ty =
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
+                if map_arg_ty != expected_map {
+                    return Err(error(
+                        "E0244",
+                        format!(
+                            "`{name}` expects a `{}` map, found `{}`",
+                            expected_map.source_name(),
+                            map_arg_ty.source_name()
+                        ),
+                        arguments[0].span,
+                        None,
+                    ));
+                }
+                if !is_keys {
+                    expect_type(
+                        Type::Str,
+                        expression_type(&arguments[1], names, functions, moved, borrowed, false)?,
+                        arguments[1].span,
+                    )?;
+                }
+                if is_get || is_set {
+                    expect_type(
+                        value_ty,
+                        expression_type(&arguments[2], names, functions, moved, borrowed, false)?,
+                        arguments[2].span,
+                    )?;
+                }
+                return Ok(if is_keys {
+                    Type::ArrayStr
+                } else if is_get {
+                    value_ty
+                } else {
+                    Type::Bool
+                });
             }
             if name == "read_file" {
                 if arguments.len() != 1 {

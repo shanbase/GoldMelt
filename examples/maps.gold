@@ -1,0 +1,21 @@
+/// Counts the words in a line, using a map as a tally.
+def count_words(line: str) -> i64:
+    let counts: {str: i64} = map_new_i64()
+    let words: [str] = split_str(line, " ")
+    for w in words:
+        if w == "":
+            continue
+        counts[w] = map_get_i64(counts, w, 0) + 1
+    return len(counts)
+
+def main():
+    let freq: {str: i64} = {"gold": 3, "melt": 1}
+    print(freq["gold"])
+    print(freq["absent"])
+    print(map_has_i64(freq, "melt"))
+    freq["melt"] = 2
+    print(freq["melt"])
+    for k in freq:
+        print("{k}={freq[k]}")
+    print(count_words("a b a c a b"))
+    print(join_str(split_str("one,two,three", ","), " + "))

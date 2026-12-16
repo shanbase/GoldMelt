@@ -1,10 +1,10 @@
 # Standard library catalog
 
-The standard library is twenty-one packages under `packages/`. Eleven are
+The standard library is twenty-four packages under `packages/`. Thirteen are
 implemented in Rust; Melt embeds each native package's manifest and source
 into its binary, so they import by name with no installation, no manifest
-entry, and no network. The other ten (`csv`, `calendar`, `hash`, `fmt`,
-`url`, `base64`, `path`, `args`, `crypto`, `toml`)
+entry, and no network. The other eleven (`csv`, `calendar`, `hash`, `fmt`,
+`url`, `base64`, `path`, `args`, `crypto`, `toml`, `regex`)
 are pure Gold: attach them by path (`melt add packages/csv`) or install
 them with Forge. Calls are type-checked like ordinary Gold functions, and
 managed values (`str`, arrays) cross the boundary under the same ownership
@@ -16,8 +16,9 @@ added later exist only under the new name. The new names expose merged
 namespaces where noted.
 
 Versions: `file`, `math`, `nn`, `term`, `text`, `time`, `window` are 0.3.0;
-`json` is 0.5.0; `env`, `https`, `httpserver`, `csv`, `calendar`, `hash`,
-`fmt`, `url`, `base64`, `path`, `args`, `crypto`, `toml` are 0.1.0.
+`json` is 0.5.0; `env`, `https`, `httpserver`, `process`, `net`, `csv`,
+`calendar`, `hash`, `fmt`, `url`, `base64`, `path`, `args`, `crypto`,
+`toml`, `regex` are 0.1.0.
 
 ## `math` — merged gmath, gstats, gvec2, gunit, gtensor, grand, garray
 
@@ -284,9 +285,26 @@ response and closes the connection; `close() -> bool` releases the
 listener. Sequential and single-connection by design — wrap
 accept/respond in a loop to serve repeatedly.
 
-## Pure-Gold packages: `csv`, `calendar`, `hash`, `fmt`, `url`, `base64`, `path`, `args`, `crypto`, `toml`
+## `process` — run external programs
 
-Ten first-party packages written in Gold itself (0.1.0). They are not
+`capture(command) -> str` returns stdout (lossy text, `""` when the
+program cannot start); `status(command) -> i64` the exit code (`-1`
+when it cannot start); `which(program) -> str` the PATH-resolved
+location (`""` when missing). Commands split on whitespace with
+double-quote grouping; no shell pipes/redirects — invoke a shell
+explicitly (`cmd /C ...` on Windows) when you need them. Each call
+runs the program separately.
+
+## `net` — TCP client (std::net)
+
+`connect(host, port) -> bool`, `write(text) -> bool`,
+`read_line() -> str` (next line without its newline; buffered
+remainder at EOF), `read_all() -> str`, `close() -> bool`. One
+connection at a time; failures are clean `0`/`""` results.
+
+## Pure-Gold packages: `csv`, `calendar`, `hash`, `fmt`, `url`, `base64`, `path`, `args`, `crypto`, `toml`, `regex`
+
+Eleven first-party packages written in Gold itself (0.1.0). They are not
 embedded in melt — attach them from a local checkout
 (`melt add ../GoldMelt/packages/csv` or a `{ path = "..." }` dependency)
 or install them with Forge (`forge install csv`). Each ships a
@@ -330,6 +348,10 @@ under `doc/API.md`.
   root), `toml_get_i64`/`toml_get_bool` with fallbacks,
   `toml_sections`, `toml_keys`. Quoted strings unquote; bare values
   return trimmed text with trailing comments stripped.
+- `regex` — backtracking engine: literals, `.`, `\d\D\w\W\s\S`,
+  `[a-z]`/`[^...]` classes, `* + ?` quantifiers, `^`/`$` anchors.
+  `regex_test` / `regex_full_match` / `regex_find` / `regex_replace`
+  / `regex_count`. No groups or alternation.
 
 ## Importing
 

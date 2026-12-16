@@ -33,6 +33,8 @@ pub enum Kind {
     RParen,
     LBracket,
     RBracket,
+    LBrace,
+    RBrace,
     Colon,
     Comma,
     Dot,
@@ -68,6 +70,7 @@ pub enum Kind {
     Indent,
     Dedent,
     Newline,
+    DocComment(String),
     Eof,
 }
 
@@ -121,7 +124,21 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                 Some("indent blocks with spaces"),
             ));
         }
-        if offset == bytes.len() || bytes[offset] == b'#' {
+        if offset == bytes.len() {
+            continue;
+        }
+        if line[offset..].starts_with("///") {
+            tokens.push(Token {
+                kind: Kind::DocComment(line[offset + 3..].trim().to_owned()),
+                span: Span {
+                    source_id,
+                    line: line_no,
+                    column: offset + 1,
+                },
+            });
+            continue;
+        }
+        if bytes[offset] == b'#' {
             continue;
         }
         let current = *indents.last().unwrap_or(&0);
@@ -422,6 +439,8 @@ pub fn lex_with_source_id(source: &str, source_id: usize) -> Result<Vec<Token>, 
                     ')' => Kind::RParen,
                     '[' => Kind::LBracket,
                     ']' => Kind::RBracket,
+                    '{' => Kind::LBrace,
+                    '}' => Kind::RBrace,
                     ':' => Kind::Colon,
                     ',' => Kind::Comma,
                     '.' if bytes.get(offset) == Some(&b'.')
