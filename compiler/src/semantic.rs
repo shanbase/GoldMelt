@@ -67,6 +67,17 @@ pub fn check(program: &Program) -> Result<(), Diagnostic> {
                 | "write_f64s"
                 | "read_f64s"
                 | "input"
+                | "arg_count"
+                | "arg_at"
+                | "exit"
+                | "push_i64"
+                | "push_f64"
+                | "push_bool"
+                | "push_str"
+                | "pop_i64"
+                | "pop_f64"
+                | "pop_bool"
+                | "pop_str"
         ) || math_builtin(&function.name).is_some()
         {
             return Err(error(
@@ -244,8 +255,29 @@ fn check_block(
                 }
                 terminates = true;
             }
-            StatementKind::Print(expr) => {
-                expression_type(expr, names, functions, moved, borrowed, false)?;
+            StatementKind::Print(arguments) => {
+                for argument in arguments {
+                    let ty = expression_type(argument, names, functions, moved, borrowed, false)?;
+                    match ty {
+                        Type::ArrayI64 | Type::ArrayF64 | Type::ArrayBool | Type::ArrayStr => {
+                            return Err(error(
+                                "E0308",
+                                "cannot print an array value directly",
+                                argument.span,
+                                None,
+                            ));
+                        }
+                        Type::Unit => {
+                            return Err(error(
+                                "E0301",
+                                "cannot print a unit value",
+                                argument.span,
+                                None,
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
             }
             StatementKind::Expr(expr) => {
                 expression_type(expr, names, functions, moved, borrowed, false)?;
@@ -300,6 +332,7 @@ fn check_block(
                 variable,
                 start,
                 end,
+                inclusive: _,
                 body,
             } => {
                 expect_type(
@@ -322,6 +355,42 @@ fn check_block(
                 }
                 let mut loop_names = names.clone();
                 loop_names.insert(variable.clone(), Type::I64);
+                check_loop_body(body, function, functions, &loop_names, moved, borrowed)?;
+            }
+            StatementKind::ForEach {
+                variable,
+                iterable,
+                body,
+            } => {
+                let iterable_ty =
+                    expression_type(iterable, names, functions, moved, borrowed, false)?;
+                let element_ty = match iterable_ty.array_element() {
+                    Some(element) => element,
+                    None if iterable_ty == Type::Str => Type::I64,
+                    None => {
+                        return Err(error(
+                            "E0238",
+                            format!(
+                                "`for` expects an array or str to iterate, found `{}`",
+                                iterable_ty.source_name()
+                            ),
+                            iterable.span,
+                            Some(
+                                "iterate over a range like `for i in 0..10:` or a collection like `for x in xs:`",
+                            ),
+                        ));
+                    }
+                };
+                if names.contains_key(variable) {
+                    return Err(error(
+                        "E0217",
+                        format!("`{variable}` is already defined in this scope"),
+                        statement.span,
+                        Some("choose a different loop variable"),
+                    ));
+                }
+                let mut loop_names = names.clone();
+                loop_names.insert(variable.clone(), element_ty);
                 check_loop_body(body, function, functions, &loop_names, moved, borrowed)?;
             }
             StatementKind::Break | StatementKind::Continue => {
@@ -471,6 +540,13 @@ fn expression_type(
             match op {
                 UnaryOp::Negate if matches!(ty, Type::I64 | Type::F64) => Ok(ty),
                 UnaryOp::Not if ty == Type::Bool => Ok(Type::Bool),
+                UnaryOp::BitNot if ty == Type::I64 => Ok(Type::I64),
+                UnaryOp::BitNot => Err(error(
+                    "E0236",
+                    format!("`~` expects an i64 operand, found `{}`", ty.source_name()),
+                    expression.span,
+                    None,
+                )),
                 _ => Err(error(
                     "E0210",
                     format!("operator is not defined for `{}`", ty.source_name()),
@@ -503,10 +579,62 @@ fn expression_type(
                 | BinaryOp::LessEqual
                 | BinaryOp::Greater
                 | BinaryOp::GreaterEqual
-                    if same && matches!(a, Type::I64 | Type::F64) =>
+                    if same && matches!(a, Type::I64 | Type::F64 | Type::Str) =>
                 {
                     Ok(Type::Bool)
                 }
+                BinaryOp::Less
+                | BinaryOp::LessEqual
+                | BinaryOp::Greater
+                | BinaryOp::GreaterEqual => Err(error(
+                    "E0237",
+                    format!(
+                        "ordering comparisons expect two i64, two f64, or two str operands, found `{}` and `{}`",
+                        a.source_name(),
+                        b.source_name()
+                    ),
+                    expression.span,
+                    None,
+                )),
+                BinaryOp::BitAnd
+                | BinaryOp::BitOr
+                | BinaryOp::BitXor
+                | BinaryOp::ShiftLeft
+                | BinaryOp::ShiftRight
+                    if a == Type::I64 && b == Type::I64 =>
+                {
+                    Ok(Type::I64)
+                }
+                BinaryOp::BitAnd
+                | BinaryOp::BitOr
+                | BinaryOp::BitXor
+                | BinaryOp::ShiftLeft
+                | BinaryOp::ShiftRight => Err(error(
+                    "E0236",
+                    format!(
+                        "bitwise and shift operators expect i64 operands, found `{}` and `{}`",
+                        a.source_name(),
+                        b.source_name()
+                    ),
+                    expression.span,
+                    None,
+                )),
+                BinaryOp::Add if same && a.array_element().is_some() => Ok(a),
+                BinaryOp::Equal | BinaryOp::NotEqual if a == b && a.array_element().is_some() => {
+                    Ok(Type::Bool)
+                }
+                BinaryOp::In if a == b && a == Type::Str => Ok(Type::Bool),
+                BinaryOp::In if Some(a) == b.array_element() => Ok(Type::Bool),
+                BinaryOp::In => Err(error(
+                    "E0240",
+                    format!(
+                        "`in` expects an element value and an array of that type, or two strings, found `{}` in `{}`",
+                        a.source_name(),
+                        b.source_name()
+                    ),
+                    expression.span,
+                    None,
+                )),
                 BinaryOp::And | BinaryOp::Or if a == Type::Bool && b == Type::Bool => {
                     Ok(Type::Bool)
                 }
@@ -720,6 +848,130 @@ fn expression_type(
                 )?;
                 return Ok(Type::Str);
             }
+            if name == "arg_count" {
+                if !arguments.is_empty() {
+                    return Err(error(
+                        "E0227",
+                        format!("`arg_count` expects 0 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                return Ok(Type::I64);
+            }
+            if name == "arg_at" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`arg_at` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::Str);
+            }
+            if name == "exit" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`exit` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                expect_type(
+                    Type::I64,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(Type::Unit);
+            }
+            if name == "__gold_interp_str" {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!(
+                            "internal interpolation expects 1 argument, found {}",
+                            arguments.len()
+                        ),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let ty = expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
+                if !matches!(ty, Type::Str | Type::I64 | Type::F64 | Type::Bool) {
+                    return Err(error(
+                        "E0239",
+                        format!(
+                            "cannot interpolate a `{}` value into a string",
+                            ty.source_name()
+                        ),
+                        arguments[0].span,
+                        Some("interpolate str, i64, f64, or bool values"),
+                    ));
+                }
+                return Ok(Type::Str);
+            }
+            if matches!(
+                name.as_str(),
+                "push_i64" | "push_f64" | "push_bool" | "push_str"
+            ) {
+                if arguments.len() != 2 {
+                    return Err(error(
+                        "E0227",
+                        format!("`{name}` expects 2 arguments, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let (arr_ty, elem_ty) = match name.as_str() {
+                    "push_i64" => (Type::ArrayI64, Type::I64),
+                    "push_f64" => (Type::ArrayF64, Type::F64),
+                    "push_bool" => (Type::ArrayBool, Type::Bool),
+                    _ => (Type::ArrayStr, Type::Str),
+                };
+                expect_type(
+                    arr_ty,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                expect_type(
+                    elem_ty,
+                    expression_type(&arguments[1], names, functions, moved, borrowed, false)?,
+                    arguments[1].span,
+                )?;
+                return Ok(arr_ty);
+            }
+            if matches!(
+                name.as_str(),
+                "pop_i64" | "pop_f64" | "pop_bool" | "pop_str"
+            ) {
+                if arguments.len() != 1 {
+                    return Err(error(
+                        "E0227",
+                        format!("`{name}` expects 1 argument, found {}", arguments.len()),
+                        expression.span,
+                        None,
+                    ));
+                }
+                let arr_ty = match name.as_str() {
+                    "pop_i64" => Type::ArrayI64,
+                    "pop_f64" => Type::ArrayF64,
+                    "pop_bool" => Type::ArrayBool,
+                    _ => Type::ArrayStr,
+                };
+                expect_type(
+                    arr_ty,
+                    expression_type(&arguments[0], names, functions, moved, borrowed, false)?,
+                    arguments[0].span,
+                )?;
+                return Ok(arr_ty);
+            }
             if name == "read_file" {
                 if arguments.len() != 1 {
                     return Err(error(
@@ -804,10 +1056,13 @@ fn expression_type(
                     ));
                 }
                 let ty = expression_type(&arguments[0], names, functions, moved, borrowed, false)?;
-                if !matches!(ty, Type::I64 | Type::F64) {
+                if !matches!(ty, Type::I64 | Type::F64 | Type::Bool) {
                     return Err(error(
                         "E0235",
-                        format!("`to_str` expects i64 or f64, found `{}`", ty.source_name()),
+                        format!(
+                            "`to_str` expects i64, f64, or bool, found `{}`",
+                            ty.source_name()
+                        ),
                         arguments[0].span,
                         None,
                     ));

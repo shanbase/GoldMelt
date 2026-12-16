@@ -1,8 +1,12 @@
+# Functions take whole numbers (i64 is just a whole number) and
+# hand back whole numbers. Decimals are f64 - a number with a
+# fractional part - and Gold never mixes the two up silently:
+# each value here keeps its own kind, and printing shows it.
 def add(a: i64, b: i64) -> i64:
     return a + b
 
 def main():
-    result: i64 = add(10, 20)
+    let result = add(10, 20)  # a whole number, inferred from add
     print(result)
-    ratio: f64 = 2.5 + 3.5
+    let ratio = 2.5 + 3.5  # a decimal number, inferred from 2.5
     print(ratio)

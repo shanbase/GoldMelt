@@ -1,0 +1,106 @@
+# CSV line helpers: parse and join single CSV records (one line each).
+# Quoting follows the usual rules: a field may be wrapped in double
+# quotes, and a quote inside a quoted field is written twice ("").
+# Newlines inside quoted fields are not supported (line-based API).
+
+def csv_needs_quotes(field: str) -> bool:
+    let i: i64 = 0
+    while i < len(field):
+        let c: i64 = field[i]
+        if c == 44 or c == 34 or c == 10 or c == 13:
+            return True
+        i += 1
+    return False
+
+def csv_quote_field(field: str) -> str:
+    if not csv_needs_quotes(field):
+        return clone(field)
+    let out: str = "\""
+    let i: i64 = 0
+    while i < len(field):
+        if field[i] == 34:
+            out += "\"\""
+        else:
+            out += substr(field, i, 1)
+        i += 1
+    out += "\""
+    return out
+
+def parse_csv_line(line: str) -> [str]:
+    let count: i64 = 1
+    let in_q: bool = False
+    let at_start: bool = True
+    let i: i64 = 0
+    while i < len(line):
+        let c: i64 = line[i]
+        if in_q:
+            if c == 34:
+                if i + 1 < len(line) and line[i + 1] == 34:
+                    i += 2
+                    continue
+                in_q = False
+            i += 1
+            continue
+        if c == 34 and at_start:
+            in_q = True
+            at_start = False
+        elif c == 44:
+            count += 1
+            at_start = True
+        else:
+            at_start = False
+        i += 1
+    let fields: [str] = new_str(count)
+    let field_index: i64 = 0
+    let current: str = ""
+    let in_q2: bool = False
+    let at_start2: bool = True
+    let j: i64 = 0
+    while j < len(line):
+        let ch: i64 = line[j]
+        if in_q2:
+            if ch == 34:
+                if j + 1 < len(line) and line[j + 1] == 34:
+                    current += "\""
+                    j += 2
+                    continue
+                in_q2 = False
+                j += 1
+                continue
+            current += substr(line, j, 1)
+            j += 1
+            continue
+        if ch == 34 and at_start2:
+            in_q2 = True
+            at_start2 = False
+        elif ch == 44:
+            fields[field_index] = current
+            current = ""
+            field_index += 1
+            at_start2 = True
+        else:
+            at_start2 = False
+            current += substr(line, j, 1)
+        j += 1
+    fields[field_index] = current
+    return fields
+
+def join_csv_line(fields: [str]) -> str:
+    let out: str = ""
+    let idx: i64 = 0
+    while idx < len(fields):
+        if idx > 0:
+            out += ","
+        out += csv_quote_field(fields[idx])
+        idx += 1
+    return out
+
+def csv_col_count(line: str) -> i64:
+    let fields: [str] = parse_csv_line(line)
+    return len(fields)
+
+def csv_column(line: str, index: i64) -> str:
+    let fields: [str] = parse_csv_line(line)
+    if index < 0 or index >= len(fields):
+        return ""
+    return clone(fields[index])

@@ -1,6 +1,6 @@
 [package]
 name = "text"
-version = "0.2.0"
+version = "0.3.0"
 
 # Text helpers: byte-oriented string routines (gtext), a word-level
 # tokenizer with hashing-trick encoding (gtoken), and a bigram Markov
@@ -194,4 +194,22 @@ names = ["text"]
 name = "repeat"
 params = ["str", "i64"]
 returns = "str"
+names = ["text"]
+
+[[native.function]]
+name = "reversed"
+params = ["str"]
+returns = "str"
+names = ["text"]
+
+[[native.function]]
+name = "title_case"
+params = ["str"]
+returns = "str"
+names = ["text"]
+
+[[native.function]]
+name = "word_count"
+params = ["str"]
+returns = "i64"
 names = ["text"]

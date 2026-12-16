@@ -224,6 +224,9 @@ fn completion(params: &Value, documents: &HashMap<String, Document>) -> Value {
         ("to_str", "Convert a number to text"),
         ("to_i64", "Convert a float to integer"),
         ("to_f64", "Convert an integer to float"),
+        ("arg_count", "Number of command-line arguments"),
+        ("arg_at", "Command-line argument by index"),
+        ("exit", "Exit the program with a status code"),
     ] {
         items.push(json!({"label":label,"kind":14,"detail":detail}));
     }
@@ -332,6 +335,9 @@ fn signature_help(params: &Value, documents: &HashMap<String, Document>) -> Valu
             "to_str" => Some(vec!["value: i64 | f64"]),
             "to_i64" => Some(vec!["value: f64"]),
             "to_f64" => Some(vec!["value: i64"]),
+            "arg_count" => Some(vec![]),
+            "arg_at" => Some(vec!["index: i64"]),
+            "exit" => Some(vec!["code: i64"]),
             _ => None,
         };
         let Some(parameters) = builtin else {
@@ -401,6 +407,9 @@ fn hover(params: &Value, documents: &HashMap<String, Document>) -> Value {
         "to_str" => Some("to_str(value) -> str"),
         "to_i64" => Some("to_i64(value) -> i64"),
         "to_f64" => Some("to_f64(value) -> f64"),
+        "arg_count" => Some("arg_count() -> i64"),
+        "arg_at" => Some("arg_at(index) -> str"),
+        "exit" => Some("exit(code) -> unit"),
         _ => None,
     };
     builtin.map(|signature| json!({"contents":{"kind":"markdown","value":format!("**Gold built-in**\n\n`{signature}`")}})).unwrap_or(Value::Null)

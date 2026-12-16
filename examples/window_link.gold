@@ -1,4 +1,6 @@
 import window
 
+# Link check only: importing the native window package and
+# printing - no window opens. Proves the package links.
 def main():
     print("window native backend linked")

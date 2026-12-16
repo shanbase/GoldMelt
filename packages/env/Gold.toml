@@ -1,0 +1,49 @@
+[package]
+name = "env"
+version = "0.1.0"
+
+# Environment variables, working/home directory, and platform name.
+# Implemented in Rust (src/lib.rs) with std::env only.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "get_env"
+params = ["str"]
+returns = "str"
+names = ["env"]
+
+[[native.function]]
+name = "has_env"
+params = ["str"]
+returns = "bool"
+names = ["env"]
+
+[[native.function]]
+name = "set_env"
+params = ["str", "str"]
+returns = "bool"
+names = ["env"]
+
+[[native.function]]
+name = "remove_env"
+params = ["str"]
+returns = "bool"
+names = ["env"]
+
+[[native.function]]
+name = "current_dir"
+returns = "str"
+names = ["env"]
+
+[[native.function]]
+name = "home_dir"
+returns = "str"
+names = ["env"]
+
+[[native.function]]
+name = "platform"
+returns = "str"
+names = ["env"]

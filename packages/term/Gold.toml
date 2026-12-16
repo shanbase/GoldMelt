@@ -1,6 +1,6 @@
 [package]
 name = "term"
-version = "0.2.0"
+version = "0.3.0"
 
 # Terminal output helpers. Implemented in Rust (src/lib.rs); `term` is the
 # new name, `gterm` remains as an alias.
@@ -40,4 +40,40 @@ names = ["term"]
 
 [[native.function]]
 name = "clear_screen"
+names = ["term"]
+
+[[native.function]]
+name = "color_text"
+params = ["str", "i64"]
+returns = "str"
+names = ["term"]
+
+[[native.function]]
+name = "red_text"
+params = ["str"]
+returns = "str"
+names = ["term"]
+
+[[native.function]]
+name = "green_text"
+params = ["str"]
+returns = "str"
+names = ["term"]
+
+[[native.function]]
+name = "yellow_text"
+params = ["str"]
+returns = "str"
+names = ["term"]
+
+[[native.function]]
+name = "blue_text"
+params = ["str"]
+returns = "str"
+names = ["term"]
+
+[[native.function]]
+name = "bold_text"
+params = ["str"]
+returns = "str"
 names = ["term"]

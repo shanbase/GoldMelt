@@ -1,0 +1,471 @@
+import window
+import text
+import calcengine
+import calcdraw
+
+# Gold Calculator — canvas-rendered scientific calculator with modes.
+#
+# Layout (1100x720, dark theme via calcdraw):
+#   top bar    : title + mode tabs (Basic / Sci) + DEG/RAD toggle
+#   display    : last-eval line (small, dim), big right-aligned result
+#                line, status line (Deg/Rad, M, 2nd, messages)
+#   left panel : tape (history); click a row to recall its expression,
+#                small earlier/later/clear buttons on top
+#   right grid : button pad; Basic mode ~6x5, Sci mode 8x8 with a 2nd
+#                function layer (cfg[6]) and memory keys
+#
+# All buttons are canvas-drawn (no widgets). Retained model: parallel
+# arrays bx/by/bw/bh/bact/blab/bins cap 96; bn[0] = count.
+# bact codes: 0 = text insert (bins holds the text), specials:
+#   1 equals  2 clear-entry  3 clear-all  4 backspace  5 negate
+#   6 MC  7 MR  8 M+  9 M-  10 MS
+#   11 mode-basic  12 mode-sci  13 2nd-toggle  14 deg-toggle
+#   15 tape-up  16 tape-down  17 tape-clear
+# cfg: 0 deg/rad (0=deg), 3 just-evaluated, 5 mode (0 basic/1 sci),
+#      6 second layer. nums: 0 ans, 1 memory.
+
+# ---------------------------------------------------------------------------
+# small helpers
+# ---------------------------------------------------------------------------
+
+def trunc_tail(s: str, n: i64) -> str:
+    # keep the last n chars (long expressions show their tail)
+    if len(s) > n:
+        return substr(s, len(s) - n, n)
+    return clone(s)
+
+def ins_text(buf: [str], cfg: [i64], txt: str, operand: i64):
+    # Append txt to the buffer; when it holds a finished result
+    # (cfg[3] == 1) an operand-starting text replaces it instead.
+    cur: str = buf[0]
+    if cfg[3] == 1 and operand == 1:
+        cur = clone(txt)
+    else:
+        cur = cur + txt
+    if len(cur) > 200:
+        cur = substr(cur, len(cur) - 200, 200)
+    buf[0] = clone(cur)
+    cfg[3] = 0
+
+def hist_push(hn: [i64], he: [str], hr: [str], e: str, r: str):
+    if hn[0] >= 80:
+        i: i64 = 0
+        while i < 79:
+            he[i] = he[i + 1]
+            hr[i] = hr[i + 1]
+            i = i + 1
+        hn[0] = 79
+    he[hn[0]] = clone(e)
+    hr[hn[0]] = clone(r)
+    hn[0] = hn[0] + 1
+
+def status_str(cfg: [i64], nums: [f64]) -> str:
+    s: str = ""
+    if cfg[0] == 0:
+        s = s + "Deg"
+    else:
+        s = s + "Rad"
+    if nums[1] != 0.0:
+        s = s + "   M"
+    if cfg[6] == 1:
+        s = s + "   2nd"
+    return s
+
+# ---------------------------------------------------------------------------
+# button model
+# ---------------------------------------------------------------------------
+
+def add_btn(bx: [i64], by: [i64], bw: [i64], bh: [i64], bact: [i64], blab: [str], bins: [str], bn: [i64], x: i64, y: i64, w: i64, h: i64, lab: str, ins_: str, act: i64):
+    i: i64 = bn[0]
+    bx[i] = x
+    by[i] = y
+    bw[i] = w
+    bh[i] = h
+    bact[i] = act
+    blab[i] = clone(lab)
+    bins[i] = clone(ins_)
+    bn[0] = i + 1
+
+# Grid region shared by both modes.
+#   GX=268 GY=176 GW=816 GH=496  (right of the tape panel)
+
+def fill_basic(bx: [i64], by: [i64], bw: [i64], bh: [i64], bact: [i64], blab: [str], bins: [str], bn: [i64]):
+    bn[0] = 0
+    labs: [str] = ["AC", "CE", "back", "(", ")", "%", "7", "8", "9", "*", "/", "^", "4", "5", "6", "+", "-", "+/-", "1", "2", "3", "sqrt(", "x!", "1/x", "0", ".", "pi", "e", "Ans", "="]
+    ins_: [str] = ["", "", "", "(", ")", "%", "7", "8", "9", "*", "/", "^", "4", "5", "6", "+", "-", "", "1", "2", "3", "sqrt(", "!", "inv(", "0", ".", "pi", "e", "ans", ""]
+    acts: [i64] = [3, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    cols: i64 = 6
+    rows: i64 = 5
+    cw: i64 = 816 / cols
+    ch: i64 = 496 / rows
+    r: i64 = 0
+    while r < rows:
+        c: i64 = 0
+        while c < cols:
+            idx: i64 = r * cols + c
+            x: i64 = 268 + c * cw + 4
+            y: i64 = 176 + r * ch + 4
+            add_btn(bx, by, bw, bh, bact, blab, bins, bn, x, y, cw - 8, ch - 8, labs[idx], ins_[idx], acts[idx])
+            c = c + 1
+        r = r + 1
+
+def fill_sci(bx: [i64], by: [i64], bw: [i64], bh: [i64], bact: [i64], blab: [str], bins: [str], bn: [i64], second: i64):
+    bn[0] = 0
+    # 8x8 grid, row-major. l1/i1 primary layer, l2/i2 second layer
+    # (empty i2 falls back to i1 in add via selection below).
+    l1: [str] = ["2nd", "DEG", "MC", "MR", "M+", "M-", "MS", "x^y", "sin(", "cos(", "tan(", "sinh(", "cosh(", "tanh(", "x!", "1/x", "ln(", "log(", "log2(", "log10(", "sqrt(", "cbrt(", "abs(", "sgn(", "floor(", "round(", "frac(", "mod(", "min(", "pow(", "n!", "rand(", "pi", "e", "tau", "phi", "Ans", "(", ")", "%", "7", "8", "9", "back", "CE", "AC", "=", "Ans", "4", "5", "6", "+", "-", "*", "/", "^", "1", "2", "3", "+/-", ".", "0", "%", "exp("]
+    i1: [str] = ["", "", "", "", "", "", "", "^", "sin(", "cos(", "tan(", "sinh(", "cosh(", "tanh(", "!", "inv(", "ln(", "log(", "log2(", "log10(", "sqrt(", "cbrt(", "abs(", "sgn(", "floor(", "round(", "frac(", "mod(", "min(", "pow(", "fact(", "rand(", "pi", "e", "tau", "phi", "ans", "(", ")", "%", "7", "8", "9", "", "", "", "", "ans", "4", "5", "6", "+", "-", "*", "/", "^", "1", "2", "3", "", ".", "0", "%", "exp("]
+    l2: [str] = ["2nd", "DEG", "MC", "MR", "M+", "M-", "MS", "x^y", "asin(", "acos(", "atan(", "asinh(", "acosh(", "atanh(", "x!", "1/x", "exp(", "exp10(", "log2(", "log10(", "x^2", "x^3", "sgn(", "sgn(", "ceil(", "trunc(", "int(", "gcd(", "max(", "atan2(", "n!", "rand(", "pi", "e", "tau", "phi", "Ans", "(", ")", "%", "7", "8", "9", "back", "CE", "AC", "=", "Ans", "4", "5", "6", "+", "-", "*", "/", "^", "1", "2", "3", "+/-", ".", "0", "%", "exp("]
+    i2: [str] = ["", "", "", "", "", "", "", "^", "asin(", "acos(", "atan(", "asinh(", "acosh(", "atanh(", "!", "inv(", "exp(", "exp10(", "log2(", "log10(", "^2", "^3", "sgn(", "sgn(", "ceil(", "trunc(", "int(", "gcd(", "max(", "atan2(", "!", "rand(", "pi", "e", "tau", "phi", "ans", "(", ")", "%", "7", "8", "9", "", "", "", "", "ans", "4", "5", "6", "+", "-", "*", "/", "^", "1", "2", "3", "", ".", "0", "%", "exp("]
+    acts: [i64] = [13, 14, 6, 7, 8, 9, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 2, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 1]
+    cols: i64 = 8
+    cw: i64 = 816 / cols
+    ch: i64 = 496 / 8
+    idx: i64 = 0
+    while idx < 64:
+        lab: str = l1[idx]
+        ins_: str = i1[idx]
+        if second == 1:
+            lab = l2[idx]
+            ins_ = i2[idx]
+        if len(ins_) == 0:
+            ins_ = i1[idx]
+        if len(ins_) == 0:
+            ins_ = i2[idx]
+        r: i64 = idx / cols
+        c: i64 = idx % cols
+        x: i64 = 268 + c * cw + 4
+        y: i64 = 176 + r * ch + 4
+        add_btn(bx, by, bw, bh, bact, blab, bins, bn, x, y, cw - 8, ch - 8, lab, ins_, acts[idx])
+        idx = idx + 1
+
+# Chrome buttons appended after the grid: mode tabs, DEG toggle, tape controls.
+def add_chrome(bx: [i64], by: [i64], bw: [i64], bh: [i64], bact: [i64], blab: [str], bins: [str], bn: [i64], chrome: [i64]):
+    chrome[0] = bn[0]
+    add_btn(bx, by, bw, bh, bact, blab, bins, bn, 748, 8, 104, 28, "Basic", "", 11)
+    add_btn(bx, by, bw, bh, bact, blab, bins, bn, 860, 8, 104, 28, "Sci", "", 12)
+    add_btn(bx, by, bw, bh, bact, blab, bins, bn, 972, 8, 80, 28, "Deg", "", 14)
+    add_btn(bx, by, bw, bh, bact, blab, bins, bn, 28, 192, 68, 24, "earlier", "", 15)
+    add_btn(bx, by, bw, bh, bact, blab, bins, bn, 102, 192, 68, 24, "later", "", 16)
+    add_btn(bx, by, bw, bh, bact, blab, bins, bn, 178, 192, 58, 24, "clear", "", 17)
+
+def rebuild_buttons(cfg: [i64], bx: [i64], by: [i64], bw: [i64], bh: [i64], bact: [i64], blab: [str], bins: [str], bn: [i64], chrome: [i64]):
+    if cfg[5] == 0:
+        fill_basic(bx, by, bw, bh, bact, blab, bins, bn)
+    else:
+        fill_sci(bx, by, bw, bh, bact, blab, bins, bn, cfg[6])
+    add_chrome(bx, by, bw, bh, bact, blab, bins, bn, chrome)
+
+def hit_test(bx: [i64], by: [i64], bw: [i64], bh: [i64], bn: [i64], x: i64, y: i64) -> i64:
+    i: i64 = bn[0] - 1
+    while i >= 0:
+        if x >= bx[i] and x < bx[i] + bw[i] and y >= by[i] and y < by[i] + bh[i]:
+            return i
+        i = i - 1
+    return -1
+
+# ---------------------------------------------------------------------------
+# actions
+# ---------------------------------------------------------------------------
+
+def do_equals(buf: [str], lastev: [str], stat: [str], cfg: [i64], nums: [f64], tk: [i64], tv: [f64], tt: [str], ctx: [i64], ef: [i64], hn: [i64], he: [str], hr: [str]):
+    t: str = buf[0]
+    if len(text.trim(t)) == 0:
+        stat[0] = clone("empty expression")
+        return
+    v: f64 = calcengine.eval_entry(t, cfg, nums, tk, tv, tt, ctx, ef)
+    if ctx[1] == 1:
+        stat[0] = clone(calcengine.err_msg(ctx[2]))
+        lastev[0] = clone(trunc_tail(t, 48) + " = Error")
+        buf[0] = clone("Error")
+        cfg[3] = 1
+    else:
+        rs: str = calcengine.fmt_num(v)
+        nums[0] = v
+        short: str = trunc_tail(t, 48)
+        lastev[0] = clone(short + " = " + rs)
+        hist_push(hn, he, hr, short, rs)
+        buf[0] = clone(rs)
+        cfg[3] = 1
+        stat[0] = clone("")
+
+def do_negate(buf: [str], stat: [str], cfg: [i64], nums: [f64], tk: [i64], tv: [f64], tt: [str], ctx: [i64], ef: [i64]):
+    cur: str = text.trim(buf[0])
+    if calcengine.is_plain_num(cur):
+        v: f64 = calcengine.eval_entry(cur, cfg, nums, tk, tv, tt, ctx, ef)
+        buf[0] = clone(calcengine.fmt_num(-v))
+        cfg[3] = 1
+        stat[0] = clone("")
+    elif len(cur) > 0:
+        buf[0] = clone("-(" + cur + ")")
+        cfg[3] = 0
+
+def handle_action(code: i64, ins_: str, buf: [str], lastev: [str], stat: [str], cfg: [i64], nums: [f64], hn: [i64], ho: [i64], he: [str], hr: [str], tk: [i64], tv: [f64], tt: [str], ctx: [i64], ef: [i64], bx: [i64], by: [i64], bw: [i64], bh: [i64], bact: [i64], blab: [str], bins: [str], bn: [i64], chrome: [i64]):
+    if len(ins_) > 0:
+        # text-inserting button: operand=0 when the text ends in an
+        # operator/postfix char — those continue the previous operand
+        # (so "+" after "=" appends to the result instead of replacing).
+        lastb: i64 = ins_[len(ins_) - 1]
+        operand: i64 = 1
+        if lastb == 33 or lastb == 41 or lastb == 37 or lastb == 94 or lastb == 44 or lastb == 43 or lastb == 45 or lastb == 42 or lastb == 47:
+            operand = 0
+        ins_text(buf, cfg, ins_, operand)
+        return
+    if code == 1:
+        do_equals(buf, lastev, stat, cfg, nums, tk, tv, tt, ctx, ef, hn, he, hr)
+    elif code == 2:
+        # CE: clear the entry
+        buf[0] = clone("")
+        cfg[3] = 0
+    elif code == 3:
+        # AC: clear everything on the display
+        buf[0] = clone("")
+        lastev[0] = clone("")
+        stat[0] = clone("")
+        cfg[3] = 0
+    elif code == 4:
+        if len(buf[0]) > 0:
+            buf[0] = clone(substr(buf[0], 0, len(buf[0]) - 1))
+        cfg[3] = 0
+    elif code == 5:
+        do_negate(buf, stat, cfg, nums, tk, tv, tt, ctx, ef)
+    elif code == 6:
+        nums[1] = 0.0
+        stat[0] = clone("")
+    elif code == 7:
+        ins_text(buf, cfg, calcengine.fmt_num(nums[1]), 1)
+    elif code == 8 or code == 9 or code == 10:
+        v: f64 = calcengine.eval_entry(buf[0], cfg, nums, tk, tv, tt, ctx, ef)
+        if ctx[1] == 1:
+            stat[0] = clone(calcengine.err_msg(ctx[2]))
+        else:
+            if code == 8:
+                nums[1] = nums[1] + v
+            elif code == 9:
+                nums[1] = nums[1] - v
+            else:
+                nums[1] = v
+            stat[0] = clone("")
+    elif code == 11:
+        cfg[5] = 0
+        rebuild_buttons(cfg, bx, by, bw, bh, bact, blab, bins, bn, chrome)
+    elif code == 12:
+        cfg[5] = 1
+        rebuild_buttons(cfg, bx, by, bw, bh, bact, blab, bins, bn, chrome)
+    elif code == 13:
+        cfg[6] = 1 - cfg[6]
+        if cfg[5] == 1:
+            rebuild_buttons(cfg, bx, by, bw, bh, bact, blab, bins, bn, chrome)
+    elif code == 14:
+        cfg[0] = 1 - cfg[0]
+    elif code == 15:
+        maxoff: i64 = hn[0] - 8
+        if maxoff < 0:
+            maxoff = 0
+        if ho[0] < maxoff:
+            ho[0] = ho[0] + 1
+    elif code == 16:
+        if ho[0] > 0:
+            ho[0] = ho[0] - 1
+    elif code == 17:
+        ci: i64 = 0
+        while ci < 80:
+            he[ci] = ""
+            hr[ci] = ""
+            ci = ci + 1
+        hn[0] = 0
+        ho[0] = 0
+
+# ---------------------------------------------------------------------------
+# drawing
+# ---------------------------------------------------------------------------
+
+def draw_frame(win: i64, cfg: [i64], nums: [f64], buf: [str], lastev: [str], stat: [str], bx: [i64], by: [i64], bw: [i64], bh: [i64], bact: [i64], blab: [str], bins: [str], bn: [i64], hover: i64, pressed: i64, he: [str], hr: [str], hn: [i64], ho: [i64], chrome: [i64]):
+    window.clear(win, calcdraw.col_bg())
+    # --- top bar -------------------------------------------------------------
+    calcdraw.panel(win, 0, 0, 1100, 44)
+    window.draw_text(win, 16, 13, "Gold Calculator", calcdraw.col_text(), 20)
+    # --- display ---------------------------------------------------------------
+    calcdraw.display_box(win, 16, 50, 1068, 108)
+    window.draw_text(win, 28, 58, trunc_tail(lastev[0], 90), calcdraw.col_dim(), 13)
+    rtxt: str = trunc_tail(buf[0], 44)
+    calcdraw.text_r(win, 16 + 1068 - 12, 72, rtxt, 34, calcdraw.col_text())
+    st: str = status_str(cfg, nums)
+    if len(stat[0]) > 0:
+        st = st + "   " + stat[0]
+    window.draw_text(win, 28, 126, st, calcdraw.col_dim(), 13)
+    # --- tape -------------------------------------------------------------------
+    calcdraw.panel(win, 16, 164, 236, 508)
+    window.draw_text(win, 28, 170, "Tape", calcdraw.col_dim(), 14)
+    row: i64 = 0
+    while row < 8:
+        idx: i64 = hn[0] - 1 - ho[0] - row
+        if idx >= 0 and idx < hn[0]:
+            s: str = he[idx] + " = " + hr[idx]
+            window.draw_text(win, 30, 236 + row * 50, trunc_tail(s, 34), calcdraw.col_dim(), 13)
+        row = row + 1
+    # --- buttons ------------------------------------------------------------------
+    i: i64 = 0
+    while i < bn[0]:
+        state: i64 = 0
+        if i == pressed:
+            state = 2
+        elif i == hover:
+            state = 1
+        bg: i64 = calcdraw.col_btn()
+        fg: i64 = calcdraw.col_text()
+        lab: str = blab[i]
+        code: i64 = bact[i]
+        if i >= chrome[0]:
+            # chrome: mode tabs highlighted, DEG label follows cfg[0]
+            if i == chrome[0]:
+                if cfg[5] == 0:
+                    bg = calcdraw.col_tab_active()
+                else:
+                    bg = calcdraw.col_tab()
+            elif i == chrome[0] + 1:
+                if cfg[5] == 1:
+                    bg = calcdraw.col_tab_active()
+                else:
+                    bg = calcdraw.col_tab()
+            elif i == chrome[0] + 2:
+                bg = calcdraw.col_btn()
+                if cfg[0] == 0:
+                    lab = "Deg"
+                else:
+                    lab = "Rad"
+            else:
+                bg = calcdraw.col_btn()
+        elif code == 1:
+            bg = calcdraw.col_equal()
+        elif code == 0:
+            insx: str = bins[i]
+            if len(insx) > 0:
+                lb: i64 = insx[len(insx) - 1]
+                if lb == 40:
+                    bg = calcdraw.col_fn()
+                elif lb == 43 or lb == 45 or lb == 42 or lb == 47 or lb == 94 or lb == 37 or lb == 33 or lb == 41:
+                    bg = calcdraw.col_op()
+                else:
+                    bg = calcdraw.col_btn()
+        elif code <= 5:
+            bg = calcdraw.col_op()
+        else:
+            bg = calcdraw.col_sci()
+        calcdraw.button(win, bx[i], by[i], bw[i], bh[i], lab, bg, fg, state)
+        i = i + 1
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+
+def main():
+    win: i64 = window.open_window("Gold Calculator", 1100, 720)
+    if win == 0:
+        print("could not open a window")
+        return
+
+    # --- state -----------------------------------------------------------------
+    cfg: [i64] = new_i64(8)      # 0 deg/rad, 3 just-evaluated, 5 mode, 6 2nd
+    nums: [f64] = new_f64(4)     # 0 ans, 1 memory
+    buf: [str] = new_str(1)      # expression / result text
+    lastev: [str] = new_str(1)   # "expr = result" of the last evaluation
+    stat: [str] = new_str(1)     # transient status message
+    hn: [i64] = new_i64(1)       # history count
+    ho: [i64] = new_i64(1)       # history scroll offset
+    he: [str] = new_str(80)
+    hr: [str] = new_str(80)
+    tk: [i64] = new_i64(400)
+    tv: [f64] = new_f64(400)
+    tt: [str] = new_str(400)
+    ctx: [i64] = new_i64(8)
+    ef: [i64] = new_i64(2)
+    bx: [i64] = new_i64(96)
+    by: [i64] = new_i64(96)
+    bw: [i64] = new_i64(96)
+    bh: [i64] = new_i64(96)
+    bact: [i64] = new_i64(96)
+    blab: [str] = new_str(96)
+    bins: [str] = new_str(96)
+    bn: [i64] = new_i64(1)
+    chrome: [i64] = new_i64(1)
+    buf[0] = ""
+    lastev[0] = ""
+    stat[0] = ""
+    hn[0] = 0
+    ho[0] = 0
+    nums[0] = 0.0
+    nums[1] = 0.0
+    cfg[0] = 0
+    cfg[3] = 0
+    cfg[5] = 0
+    cfg[6] = 0
+    rebuild_buttons(cfg, bx, by, bw, bh, bact, blab, bins, bn, chrome)
+
+    events: [i64] = new_i64(8)
+    running: bool = true
+    hover: i64 = -1
+    pressed: i64 = -1
+    pressed_tape: i64 = -1
+
+    # --- event loop --------------------------------------------------------------
+    while running and window.window_is_open(win):
+        kind: i64 = window.poll(win, events)
+        while kind != window.event_none():
+            if kind == window.event_quit():
+                running = false
+            elif kind == window.event_key_down():
+                key: i64 = window.event_key(events)
+                if key == window.vk_escape():
+                    buf[0] = ""
+                    lastev[0] = ""
+                    stat[0] = ""
+                    cfg[3] = 0
+                elif key == window.vk_enter():
+                    do_equals(buf, lastev, stat, cfg, nums, tk, tv, tt, ctx, ef, hn, he, hr)
+                elif key == window.vk_backspace():
+                    if len(buf[0]) > 0:
+                        buf[0] = clone(substr(buf[0], 0, len(buf[0]) - 1))
+                    cfg[3] = 0
+            elif kind == window.event_char():
+                code: i64 = window.event_key(events)
+                if code >= 32 and code <= 126:
+                    ch: str = chr(code)
+                    operand: i64 = 1
+                    if code == 33 or code == 41 or code == 37 or code == 94 or code == 44 or code == 43 or code == 45 or code == 42 or code == 47:
+                        operand = 0
+                    ins_text(buf, cfg, ch, operand)
+            elif kind == window.event_mouse_down():
+                mx: i64 = window.event_x(events)
+                my: i64 = window.event_y(events)
+                pressed = hit_test(bx, by, bw, bh, bn, mx, my)
+                pressed_tape = -1
+                if mx >= 16 and mx < 252 and my >= 228 and my < 628:
+                    trow: i64 = (my - 228) / 50
+                    if trow >= 0 and trow < 8:
+                        pressed_tape = trow
+            elif kind == window.event_mouse_up():
+                mx2: i64 = window.event_x(events)
+                my2: i64 = window.event_y(events)
+                bi: i64 = hit_test(bx, by, bw, bh, bn, mx2, my2)
+                if pressed >= 0 and bi == pressed:
+                    handle_action(bact[pressed], bins[pressed], buf, lastev, stat, cfg, nums, hn, ho, he, hr, tk, tv, tt, ctx, ef, bx, by, bw, bh, bact, blab, bins, bn, chrome)
+                if pressed_tape >= 0 and mx2 >= 16 and mx2 < 252 and my2 >= 228 and my2 < 628:
+                    trow2: i64 = (my2 - 228) / 50
+                    if trow2 == pressed_tape:
+                        idx: i64 = hn[0] - 1 - ho[0] - trow2
+                        if idx >= 0 and idx < hn[0]:
+                            buf[0] = clone(he[idx])
+                            cfg[3] = 0
+                            stat[0] = ""
+                pressed = -1
+                pressed_tape = -1
+            elif kind == window.event_mouse_move():
+                mx3: i64 = window.event_x(events)
+                my3: i64 = window.event_y(events)
+                hover = hit_test(bx, by, bw, bh, bn, mx3, my3)
+            kind = window.poll(win, events)
+        draw_frame(win, cfg, nums, buf, lastev, stat, bx, by, bw, bh, bact, blab, bins, bn, hover, pressed, he, hr, hn, ho, chrome)
+        window.present(win)
+        window.sleep_ms(8)
+    window.close_window(win)

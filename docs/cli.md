@@ -21,8 +21,12 @@ Compiles to a native executable with LLVM IR beside it.
 
 - No source = the nearest manifest's `package.entry`. With a source, the
   nearest ancestor manifest still supplies dependencies.
-- Default output: the project root's `.melt/build/<stem>[.exe]` (or
-  `./.melt/build/` for a standalone file outside any project). `-o` overrides.
+- Default output: the project root's
+  `.melt/build/<name>-<version>/<stem>[.exe]` (just `<name>` when the
+  manifest has no version; `./.melt/build/<stem>/` for a standalone file
+  outside any project, named after the source file). Each project version
+  gets its own folder, so older versions' artifacts stay put when the
+  version is bumped. `-o` overrides.
 - Default flags are `-O0 -g`; `--release` is `-O2`.
 - Progress on stderr, in Melt's voice: a `[melt] <name> <version>` header
   (manifest identity, or the file stem for standalone files),
@@ -73,7 +77,8 @@ reserved by Melt itself and need no `add`. Prints
 ## `melt clean`
 
 Removes `<project-root>/.melt/build/` (or `./.melt/build/` with no
-project), including IR and native libraries. Everything else under
+project) — every `<name>-<version>` folder inside it — including IR and
+native libraries. Everything else under
 `.melt/` — Melt's per-project state folder — is preserved. Prints
 `[melt] cleaned .melt/build` to stdout.
 
@@ -85,6 +90,26 @@ completion (triggers `.`, `(`, `:`), hover, definition, signature help,
 document symbols, full-document sync, and publish-diagnostics (parse errors
 always; semantic check for documents without imports — cross-file checking
 is the extension's `melt check` path).
+
+## Source paths
+
+Explicit source arguments are tried exactly as typed first. When that path
+does not exist, Melt falls back to local lookups only (never the network),
+in this order, printing `[melt] found <path> for <typed>` to stderr unless
+quiet:
+
+1. The typed path with `.gold`, then `.gld`, appended (extensionless names).
+2. `<dir>/gold/<file>` and `<dir>/src/<file>`, where `<dir>` is the typed
+   path's directory — so `BenchTest/mandel.gold` finds
+   `BenchTest/gold/mandel.gold`.
+3. `gold/<path>`, `src/<path>`, and `examples/<path>` relative to the
+   current directory — so `melt run hello.gold` in the repo root finds
+   `examples/hello.gold`, and `melt run mandel` inside `BenchTest/` finds
+   `gold/mandel.gold` (extensionless variants included).
+
+If nothing matches, the original path is used and the usual
+"could not open source" diagnostic names exactly what you typed. Existing
+paths (files or executables) are never diverted by this fallback.
 
 ## Project discovery
 

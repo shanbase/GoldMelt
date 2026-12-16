@@ -210,6 +210,31 @@ fn normalize_y2(x: f64, y: f64) -> f64 {
     if l == 0.0 { 0.0 } else { y / l }
 }
 
+fn lerp_i64(start: i64, finish: i64, amount: f64) -> i64 {
+    (start as f64 + (finish - start) as f64 * amount).round() as i64
+}
+fn median_i64(first: i64, second: i64, third: i64) -> i64 {
+    let mut v = [first, second, third];
+    v.sort();
+    v[1]
+}
+fn product_i64(values: *mut u8) -> i64 {
+    unsafe {
+        arr_i64(values)
+            .iter()
+            .fold(1i64, |acc, v| acc.wrapping_mul(*v))
+    }
+}
+fn product_f64(values: *mut u8) -> f64 {
+    unsafe { arr_f64(values).iter().fold(1.0f64, |acc, v| acc * v) }
+}
+fn dot3(ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> f64 {
+    ax * bx + ay * by + az * bz
+}
+fn length3(x: f64, y: f64, z: f64) -> f64 {
+    (x * x + y * y + z * z).sqrt()
+}
+
 fn celsius_to_fahrenheit(value: f64) -> f64 {
     value * 9.0 / 5.0 + 32.0
 }
@@ -614,4 +639,12 @@ export! {
     garray__add_f64 = add_f64 (left: *mut u8, right: *mut u8, result: *mut u8) -> ();
     garray__scale_f64 = scale_f64 (values: *mut u8, factor: f64) -> ();
     garray__max_i64 = max_i64_values (values: *mut u8) -> i64;
+}
+export! {
+    math__lerp_i64 = lerp_i64 (start: i64, finish: i64, amount: f64) -> i64;
+    math__median_i64 = median_i64 (first: i64, second: i64, third: i64) -> i64;
+    math__product_i64 = product_i64 (values: *mut u8) -> i64;
+    math__product_f64 = product_f64 (values: *mut u8) -> f64;
+    math__dot3 = dot3 (ax: f64, ay: f64, az: f64, bx: f64, by: f64, bz: f64) -> f64;
+    math__length3 = length3 (x: f64, y: f64, z: f64) -> f64;
 }

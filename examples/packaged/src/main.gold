@@ -1,5 +1,9 @@
 import localmath
 
+# A tiny project using a local package: localmath (in
+# ../localmath) provides square and double_square for whole
+# numbers (i64 is just a whole number). Run from this folder
+# with: melt run - or from the repo root, melt run examples/packaged/src/main.gold
 def main():
     print(localmath.square(12))
     print(localmath.double_square(4))

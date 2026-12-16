@@ -66,6 +66,20 @@ fn act_backward_impl(code: i64, z: f64, y: f64) -> f64 {
     }
 }
 
+fn sigmoid_deriv_impl(x: f64) -> f64 {
+    let s = sigmoid(x);
+    s * (1.0 - s)
+}
+
+fn tanh_deriv_impl(x: f64) -> f64 {
+    let t = x.tanh();
+    1.0 - t * t
+}
+
+fn relu_deriv_impl(x: f64) -> f64 {
+    if x > 0.0 { 1.0 } else { 0.0 }
+}
+
 fn zero_f64_impl(values: *mut u8) {
     unsafe {
         for v in arr_f64(values).iter_mut() {
@@ -223,4 +237,7 @@ export! {
     gnn__dense_backward = dense_backward_impl (dout: *mut u8, x: *mut u8, z: *mut u8, h: *mut u8, w: *mut u8, in_dim: i64, out_dim: i64, act: i64, gw: *mut u8, gb: *mut u8, dx: *mut u8) -> ();
     gnn__sgd_step = sgd_step_impl (param: *mut u8, grad: *mut u8, lr: f64) -> ();
     gnn__init_weights = init_weights_impl (w: *mut u8, in_dim: i64) -> ();
+    nn__sigmoid_deriv = sigmoid_deriv_impl (x: f64) -> f64;
+    nn__tanh_deriv = tanh_deriv_impl (x: f64) -> f64;
+    nn__relu_deriv = relu_deriv_impl (x: f64) -> f64;
 }

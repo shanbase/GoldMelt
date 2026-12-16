@@ -1,0 +1,35 @@
+# Small byte-string hashes. fnv1a and djb2 return a positive 31-bit
+# value (the low bits of the classic 32-bit hash); crc32 returns the
+# full unsigned CRC-32 (IEEE, reflected) as an i64 in 0..4294967295,
+# so crc32("123456789") == 3421780262 and crc32("") == 0.
+
+def fnv1a(text: str) -> i64:
+    let h: i64 = 2166136261
+    let i: i64 = 0
+    while i < len(text):
+        h = ((h ^ text[i]) * 16777619) & 4294967295
+        i += 1
+    return h & 2147483647
+
+def djb2(text: str) -> i64:
+    let h: i64 = 5381
+    let i: i64 = 0
+    while i < len(text):
+        h = ((h * 33) + text[i]) & 4294967295
+        i += 1
+    return h & 2147483647
+
+def crc32(text: str) -> i64:
+    let crc: i64 = 4294967295
+    let i: i64 = 0
+    while i < len(text):
+        crc = crc ^ text[i]
+        let bit: i64 = 0
+        while bit < 8:
+            if crc & 1 != 0:
+                crc = (crc >> 1) ^ 3988292384
+            else:
+                crc = crc >> 1
+            bit += 1
+        i += 1
+    return crc ^ 4294967295

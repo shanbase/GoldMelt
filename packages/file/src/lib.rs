@@ -57,9 +57,6 @@ fn read_lines_impl(path: *const c_char) -> *mut u8 {
     unsafe {
         let text = __gold_read_file(path);
         let bytes = cbytes(text);
-        // __gold_read_file returns a managed or static string; dropping is
-        // always safe (the runtime ignores non-heap strings).
-        __gold_drop(text as *mut u8, 1);
 
         // Count lines exactly like the Gold implementation: each iteration
         // consumes one line including its terminator.
@@ -98,6 +95,9 @@ fn read_lines_impl(path: *const c_char) -> *mut u8 {
             }
             set_str(lines, slot, &bytes[start..end]);
         }
+        // `text` owns the buffer `bytes` borrows; drop it only now that
+        // every line has been copied into the result array.
+        __gold_drop(text as *mut u8, 1);
         lines
     }
 }
@@ -150,6 +150,54 @@ fn append_lines_impl(path: *const c_char, lines: *mut u8) -> i64 {
     }
 }
 
+fn list_names_impl(path: *const c_char) -> *mut c_char {
+    unsafe {
+        let dir = String::from_utf8_lossy(cbytes(path)).into_owned();
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => return gold_bytes(&[]),
+        };
+        let mut names: Vec<String> = Vec::new();
+        for entry in entries.flatten() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+        names.sort();
+        gold_bytes(names.join("\n").as_bytes())
+    }
+}
+
+fn file_size_impl(path: *const c_char) -> i64 {
+    unsafe {
+        let text = String::from_utf8_lossy(cbytes(path)).into_owned();
+        match std::fs::metadata(&text) {
+            Ok(meta) if meta.is_file() => meta.len() as i64,
+            _ => -1,
+        }
+    }
+}
+
+fn delete_file_impl(path: *const c_char) -> i64 {
+    unsafe {
+        let text = String::from_utf8_lossy(cbytes(path)).into_owned();
+        std::fs::remove_file(&text).is_ok() as i64
+    }
+}
+
+fn copy_file_impl(src: *const c_char, dst: *const c_char) -> i64 {
+    unsafe {
+        let from = String::from_utf8_lossy(cbytes(src)).into_owned();
+        let to = String::from_utf8_lossy(cbytes(dst)).into_owned();
+        std::fs::copy(&from, &to).is_ok() as i64
+    }
+}
+
+fn make_dirs_impl(path: *const c_char) -> i64 {
+    unsafe {
+        let text = String::from_utf8_lossy(cbytes(path)).into_owned();
+        std::fs::create_dir_all(&text).is_ok() as i64
+    }
+}
+
 macro_rules! export {
     ($($name:ident = $target:ident ($($p:ident: $t:ty),*) -> $r:ty;)*) => {$(
         #[no_mangle]
@@ -169,4 +217,9 @@ export! {
     gfile__read_lines = read_lines_impl (path: *const c_char) -> *mut u8;
     gfile__write_lines = write_lines_impl (path: *const c_char, lines: *mut u8) -> i64;
     gfile__append_lines = append_lines_impl (path: *const c_char, lines: *mut u8) -> i64;
+    file__list_names = list_names_impl (path: *const c_char) -> *mut c_char;
+    file__file_size = file_size_impl (path: *const c_char) -> i64;
+    file__delete_file = delete_file_impl (path: *const c_char) -> i64;
+    file__copy_file = copy_file_impl (src: *const c_char, dst: *const c_char) -> i64;
+    file__make_dirs = make_dirs_impl (path: *const c_char) -> i64;
 }

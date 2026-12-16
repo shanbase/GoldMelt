@@ -17,6 +17,9 @@ extern "C" {
     fn __gold_gui_close(window: i64);
     fn __gold_gui_is_open(window: i64) -> i64;
     fn __gold_gui_set_title(window: i64, title: *const c_char);
+    fn __gold_gui_set_window_title(window: i64, title: *const c_char) -> i64;
+    fn __gold_gui_set_clipboard_text(text: *const c_char) -> i64;
+    fn __gold_gui_get_clipboard_text() -> *mut c_char;
     fn __gold_gui_poll(window: i64, events: *mut u8) -> i64;
     fn __gold_gui_key_state(window: i64, virtual_key: i64) -> i64;
     fn __gold_gui_modifiers(window: i64) -> i64;
@@ -68,6 +71,15 @@ fn open_file_dialog_impl(title: *const c_char, initial: *const c_char) -> *mut c
 }
 fn save_file_dialog_impl(title: *const c_char, initial: *const c_char) -> *mut c_char {
     unsafe { __gold_gui_save_dialog(title, initial) }
+}
+fn set_window_title_impl(window: i64, title: *const c_char) -> i64 {
+    unsafe { __gold_gui_set_window_title(window, title) }
+}
+fn set_clipboard_text_impl(text: *const c_char) -> i64 {
+    unsafe { __gold_gui_set_clipboard_text(text) }
+}
+fn get_clipboard_text_impl() -> *mut c_char {
+    unsafe { __gold_gui_get_clipboard_text() }
 }
 
 // Window lifecycle -----------------------------------------------------------
@@ -502,4 +514,7 @@ export! {
     gwindow__place_below = place_below_impl (widget: i64, anchor: i64, gap: i64) -> ();
     gwindow__place_right = place_right_impl (widget: i64, anchor: i64, gap: i64) -> ();
     gwindow__center_in_window = center_in_window_impl (widget: i64, window: i64) -> ();
+    window__set_window_title = set_window_title_impl (window: i64, title: *const c_char) -> i64;
+    window__set_clipboard_text = set_clipboard_text_impl (text: *const c_char) -> i64;
+    window__get_clipboard_text = get_clipboard_text_impl () -> *mut c_char;
 }

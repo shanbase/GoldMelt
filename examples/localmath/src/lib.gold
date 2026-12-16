@@ -1,3 +1,5 @@
+# A tiny library package: whole-number helpers (i64 is just a
+# whole number) with no main of its own. examples/packaged uses it.
 def square(value: i64) -> i64:
     return value * value
 

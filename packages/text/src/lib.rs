@@ -175,6 +175,38 @@ fn split_words_impl(text: *const c_char) -> *mut u8 {
     split_impl(text)
 }
 
+fn reversed_impl(text: *const c_char) -> *mut c_char {
+    unsafe {
+        let bytes = cbytes(text);
+        let out: Vec<u8> = bytes.iter().rev().copied().collect();
+        gold_bytes(&out)
+    }
+}
+
+fn title_case_impl(text: *const c_char) -> *mut c_char {
+    unsafe {
+        let bytes = cbytes(text);
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut word_start = true;
+        for &b in bytes {
+            if is_space(b as i64) != 0 {
+                out.push(b);
+                word_start = true;
+            } else if word_start {
+                out.push(if (b'a'..=b'z').contains(&b) { b - 32 } else { b });
+                word_start = false;
+            } else {
+                out.push(if (b'A'..=b'Z').contains(&b) { b + 32 } else { b });
+            }
+        }
+        gold_bytes(&out)
+    }
+}
+
+fn word_count_impl(text: *const c_char) -> i64 {
+    unsafe { split_bytes(cbytes(text)).len() as i64 }
+}
+
 fn count_substr_impl(haystack: *const c_char, needle: *const c_char) -> i64 {
     unsafe {
         let h = cbytes(haystack).to_vec();
@@ -638,4 +670,7 @@ export! {
     text__count_substr = count_substr_impl (haystack: *const c_char, needle: *const c_char) -> i64;
     text__replace_all = replace_all_impl (text: *const c_char, from_text: *const c_char, to_text: *const c_char) -> *mut c_char;
     text__repeat = repeat_impl (text: *const c_char, count: i64) -> *mut c_char;
+    text__reversed = reversed_impl (text: *const c_char) -> *mut c_char;
+    text__title_case = title_case_impl (text: *const c_char) -> *mut c_char;
+    text__word_count = word_count_impl (text: *const c_char) -> i64;
 }

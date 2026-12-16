@@ -1,5 +1,12 @@
 # Getting started with Gold and Melt
 
+## New to coding Gold?
+
+If this is your first programming language (or your first in a while),
+start with the [Learn series](learn/README.md) in this folder: seven
+short, runnable lessons that assume no prior experience. Come back
+here when you want projects, packages, and editor setup.
+
 ## Prerequisites
 
 - **Rust stable** (edition 2024) — only to build Melt itself from source.
@@ -38,7 +45,7 @@ From then on, the whole workflow is three commands with no file arguments:
 
 ```sh
 melt check    # load + type-check only, no Clang needed
-melt build    # produce .melt/build/main[.exe]
+melt build    # produce .melt/build/<name>-<version>/main[.exe]
 melt run      # compile if needed, then run
 melt clean    # remove .melt/build/ (other .melt/ state is preserved)
 ```
@@ -52,13 +59,13 @@ Projects are optional. Any single `.gold` file (`.gld` is the legacy spelling) b
 ```sh
 melt build scratch.gold
 melt run scratch.gold --release
-melt run .melt/build/scratch.exe
+melt run .melt/build/scratch/scratch.exe
 ```
 
 `melt run` accepts a source file, a project entry point (no argument), or an existing native executable. Arguments for the program go after `--` and are forwarded verbatim:
 
 ```sh
-melt run .melt/build/tool.exe -- --input data.txt --verbose
+melt run .melt/build/tool/tool.exe -- --input data.txt --verbose
 ```
 
 If the program exits non-zero, `melt run` prints `compiled program exited with status <n>` to stderr and exits with the same code, so scripts and CI see the real result. Build progress always goes to stderr, so captured stdout is only ever your program's output. `-q` silences progress entirely.
@@ -70,14 +77,14 @@ If the program exits non-zero, `melt run` prints `compiled program exited with s
 [melt] gathering 1 source file(s)
 [melt] compiling hello
 [melt] checked 1 function(s)
-[melt] linking C:\...\hello\.melt\build\main.exe
+[melt] linking C:\...\hello\.melt\build\hello-0.1.0\main.exe
 [melt] done in 1.240s
 ```
 
 - `--release` switches Clang to `-O2`; the default is `-O0 -g`.
 - `-v` / `--verbose` adds `[melt:debug]` lines: load/check/codegen/link timings, the Clang version, and IR/native-library/executable paths.
 - Unchanged native Rust packages are reused instead of recompiled.
-- Everything generated lives in `.melt/build/`: the executable, `<stem>.ll` LLVM IR, per-program runtime C copies, a PDB on Windows, and `native/<pkg>/` static libraries.
+- Everything generated lives in `.melt/build/<name>-<version>/`: the executable, `<stem>.ll` LLVM IR, per-program runtime C copies, a PDB on Windows, and `native/<pkg>/` static libraries. Bumping `package.version` builds into a fresh folder and leaves the old one untouched.
 
 ## Packages
 

@@ -12,6 +12,15 @@ use std::os::raw::c_char;
 extern "C" {
     fn printf(format: *const c_char, ...) -> i32;
     fn fflush(stream: *mut std::ffi::c_void) -> i32;
+    fn __gold_str_alloc(size: i64) -> *mut c_char;
+}
+
+unsafe fn gold_str(text: &str) -> *mut c_char {
+    let bytes = text.as_bytes();
+    let ptr = __gold_str_alloc(bytes.len() as i64 + 1);
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
+    *ptr.add(bytes.len()) = 0;
+    ptr
 }
 
 const SAY_FMT: &[u8] = b"%s\n\0";
@@ -63,6 +72,30 @@ fn clear_screen_impl() {
     }
 }
 
+fn color_text_impl(text: *const c_char, code: i64) -> *mut c_char {
+    unsafe {
+        let s = std::ffi::CStr::from_ptr(text).to_str().unwrap_or("");
+        let wrapped = format!("\u{1b}[{code}m{s}\u{1b}[0m");
+        gold_str(&wrapped)
+    }
+}
+
+fn red_text_impl(text: *const c_char) -> *mut c_char {
+    color_text_impl(text, 31)
+}
+fn green_text_impl(text: *const c_char) -> *mut c_char {
+    color_text_impl(text, 32)
+}
+fn yellow_text_impl(text: *const c_char) -> *mut c_char {
+    color_text_impl(text, 33)
+}
+fn blue_text_impl(text: *const c_char) -> *mut c_char {
+    color_text_impl(text, 34)
+}
+fn bold_text_impl(text: *const c_char) -> *mut c_char {
+    color_text_impl(text, 1)
+}
+
 macro_rules! export {
     ($($name:ident = $target:ident ($($p:ident: $t:ty),*) -> $r:ty;)*) => {$(
         #[no_mangle]
@@ -85,4 +118,10 @@ export! {
     gterm__show_f64 = show_f64_impl (value: f64) -> ();
     gterm__show_bool = show_bool_impl (value: i64) -> ();
     gterm__blank_line = blank_line_impl () -> ();
+    term__color_text = color_text_impl (text: *const c_char, code: i64) -> *mut c_char;
+    term__red_text = red_text_impl (text: *const c_char) -> *mut c_char;
+    term__green_text = green_text_impl (text: *const c_char) -> *mut c_char;
+    term__yellow_text = yellow_text_impl (text: *const c_char) -> *mut c_char;
+    term__blue_text = blue_text_impl (text: *const c_char) -> *mut c_char;
+    term__bold_text = bold_text_impl (text: *const c_char) -> *mut c_char;
 }

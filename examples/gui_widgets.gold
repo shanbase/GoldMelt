@@ -3,6 +3,8 @@ import window
 # A small Tkinter-style form: create the widgets, stack them with
 # place_below / place_right, then run one event loop. Type a name,
 # press the button (or Enter), and the greeting label updates.
+# Run it with: melt run examples/gui_widgets.gold - Esc or
+# closing the window quits.
 
 def main():
     win: i64 = window.open_window("Gold Widgets", 520, 300)

@@ -1,0 +1,33 @@
+[package]
+name = "httpserver"
+version = "0.1.0"
+
+# Minimal HTTP/1.1 server on 127.0.0.1 via std::net: listen, accept
+# one request at a time, respond once, close. Implemented in Rust
+# (src/lib.rs).
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "listen"
+params = ["i64"]
+returns = "bool"
+names = ["httpserver"]
+
+[[native.function]]
+name = "accept"
+returns = "str"
+names = ["httpserver"]
+
+[[native.function]]
+name = "respond"
+params = ["i64", "str"]
+returns = "bool"
+names = ["httpserver"]
+
+[[native.function]]
+name = "close"
+returns = "bool"
+names = ["httpserver"]

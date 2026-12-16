@@ -1,22 +1,25 @@
 import math
 import text
 
+# Arrays sized at run time, text you can index byte by byte,
+# seeded randomness, and first helpers from the text package.
+# Whole numbers are i64, decimals f64, text str - all inferred.
 def main():
     # Dynamically sized arrays replace literals for computed data.
-    scores: [f64] = new_f64(4)
+    let scores = new_f64(4)  # a row of decimals, sized now
     for index in 0..4:
         scores[index] = to_f64(index * index)
     print(scores[3])
     print(len(scores))
 
     # [str] arrays start empty and accept owned strings.
-    labels: [str] = new_str(2)
+    let labels = new_str(2)  # a row of text, starting empty
     labels[0] = "first"
     labels[1] = "second"
     print(labels[1])
 
     # Strings index bytes and support len/substr/chr/to_str.
-    word: str = "Melt"
+    let word = "Melt"
     print(len(word))
     print(word[0])
     print(substr(word, 1, 3))
@@ -26,13 +29,13 @@ def main():
 
     # Deterministic randomness.
     math.seed(11)
-    roll: i64 = math.below(6) + 1
+    let roll = math.below(6) + 1  # a whole number, 1 to 6
     print(roll >= 1 and roll <= 6)
     math.fill_random_f64(scores, 0.0, 1.0)
     print(scores[0] >= 0.0 and scores[0] < 1.0)
 
     # Text processing over file contents.
-    names: [str] = text.split_words("  Ada Lovelace  ")
+    let names = text.split_words("  Ada Lovelace  ")
     print(len(names))
     print(text.upper(names[0]))
     print(text.trim("  padded  "))

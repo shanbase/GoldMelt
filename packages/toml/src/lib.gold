@@ -1,0 +1,184 @@
+# A TOML subset reader: [section] headers, key = value lines, `#`
+# comments, and string / integer / float / bool values. Quoted
+# strings ("..." with \" and \\ escapes, or '...' literal) come back
+# unquoted; bare values come back as their trimmed text (numbers and
+# bools included, trailing comments stripped). Arrays and tables as
+# values are returned as raw text. Missing section/key reads as ""
+# (or the caller's fallback).
+
+def toml_find_byte(text: str, byte: i64, start: i64) -> i64:
+    let i: i64 = start
+    while i < len(text):
+        if text[i] == byte:
+            return i
+        i += 1
+    return -1
+
+def toml_trim(s: str) -> str:
+    let lo: i64 = 0
+    let hi: i64 = len(s)
+    while lo < hi:
+        let c: i64 = s[lo]
+        if c == 32 or c == 9 or c == 13:
+            lo += 1
+        else:
+            break
+    while hi > lo:
+        let c2: i64 = s[hi - 1]
+        if c2 == 32 or c2 == 9 or c2 == 13:
+            hi -= 1
+        else:
+            break
+    return substr(s, lo, hi - lo)
+
+def toml_unquote(value: str) -> str:
+    if len(value) == 0:
+        return ""
+    if value[0] == 34:
+        let out: str = ""
+        let i: i64 = 1
+        while i < len(value):
+            let c: i64 = value[i]
+            if c == 92 and i + 1 < len(value):
+                let n: i64 = value[i + 1]
+                if n == 34:
+                    out += chr(34)
+                elif n == 92:
+                    out += chr(92)
+                elif n == 110:
+                    out += chr(10)
+                elif n == 116:
+                    out += chr(9)
+                else:
+                    out += substr(value, i + 1, 1)
+                i += 2
+                continue
+            if c == 34:
+                break
+            out += substr(value, i, 1)
+            i += 1
+        return out
+    if value[0] == 39:
+        let end: i64 = toml_find_byte(value, 39, 1)
+        if end < 0:
+            return substr(value, 1, len(value) - 1)
+        return substr(value, 1, end - 1)
+    let hash: i64 = toml_find_byte(value, 35, 0)
+    if hash >= 0:
+        return toml_trim(substr(value, 0, hash))
+    return clone(value)
+
+def toml_get(text: str, section: str, key: str) -> str:
+    let want_section: str = toml_trim(section)
+    let want_key: str = toml_trim(key)
+    let cur: str = ""
+    let pos: i64 = 0
+    while pos <= len(text):
+        let nl: i64 = toml_find_byte(text, 10, pos)
+        let line_end: i64 = len(text)
+        if nl >= 0:
+            line_end = nl
+        let line: str = toml_trim(substr(text, pos, line_end - pos))
+        if len(line) > 0 and line[0] != 35:
+            if line[0] == 91:
+                let close: i64 = toml_find_byte(line, 93, 1)
+                if close >= 0:
+                    cur = toml_trim(substr(line, 1, close - 1))
+            elif cur == want_section:
+                let eq: i64 = toml_find_byte(line, 61, 0)
+                if eq >= 0:
+                    let k: str = toml_trim(substr(line, 0, eq))
+                    if k == want_key:
+                        return toml_unquote(toml_trim(substr(line, eq + 1, len(line) - eq - 1)))
+        if nl < 0:
+            break
+        pos = nl + 1
+    return ""
+
+def toml_get_i64(text: str, section: str, key: str, fallback: i64) -> i64:
+    let raw: str = toml_get(text, section, key)
+    let t: str = toml_trim(raw)
+    if len(t) == 0:
+        return fallback
+    let i: i64 = 0
+    let neg: bool = False
+    if t[0] == 45:
+        neg = True
+        i = 1
+    elif t[0] == 43:
+        i = 1
+    if i >= len(t):
+        return fallback
+    let value: i64 = 0
+    let saw_digit: bool = False
+    while i < len(t):
+        let c: i64 = t[i]
+        if c < 48 or c > 57:
+            break
+        value = value * 10 + (c - 48)
+        saw_digit = True
+        i += 1
+    if not saw_digit:
+        return fallback
+    if neg:
+        return 0 - value
+    return value
+
+def toml_get_bool(text: str, section: str, key: str, fallback: bool) -> bool:
+    let raw: str = toml_trim(toml_get(text, section, key))
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    return fallback
+
+def toml_sections(text: str) -> [str]:
+    let out: [str] = new_str(0)
+    let pos: i64 = 0
+    while pos <= len(text):
+        let nl: i64 = toml_find_byte(text, 10, pos)
+        let line_end: i64 = len(text)
+        if nl >= 0:
+            line_end = nl
+        let line: str = toml_trim(substr(text, pos, line_end - pos))
+        if len(line) > 1 and line[0] == 91:
+            let close: i64 = toml_find_byte(line, 93, 1)
+            if close >= 0:
+                let name: str = toml_trim(substr(line, 1, close - 1))
+                let dup: bool = False
+                let j: i64 = 0
+                while j < len(out):
+                    if out[j] == name:
+                        dup = True
+                    j += 1
+                if not dup:
+                    out = push_str(out, name)
+        if nl < 0:
+            break
+        pos = nl + 1
+    return out
+
+def toml_keys(text: str, section: str) -> [str]:
+    let want_section: str = toml_trim(section)
+    let out: [str] = new_str(0)
+    let cur: str = ""
+    let pos: i64 = 0
+    while pos <= len(text):
+        let nl: i64 = toml_find_byte(text, 10, pos)
+        let line_end: i64 = len(text)
+        if nl >= 0:
+            line_end = nl
+        let line: str = toml_trim(substr(text, pos, line_end - pos))
+        if len(line) > 0 and line[0] != 35:
+            if line[0] == 91:
+                let close: i64 = toml_find_byte(line, 93, 1)
+                if close >= 0:
+                    cur = toml_trim(substr(line, 1, close - 1))
+            elif cur == want_section:
+                let eq: i64 = toml_find_byte(line, 61, 0)
+                if eq > 0:
+                    out = push_str(out, toml_trim(substr(line, 0, eq)))
+        if nl < 0:
+            break
+        pos = nl + 1
+    return out

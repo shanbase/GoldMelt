@@ -1,0 +1,7 @@
+def main():
+    # `s` is moved into `t` by the assignment below.
+    # The `print(s)` at the end reads the moved source -> E0230.
+    s: str = "gold"
+    t: str = s
+    print(t)
+    print(s)

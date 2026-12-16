@@ -1,6 +1,8 @@
+# break exits a loop, continue skips to its next trip.
+# Whole-number counters (i64) are inferred with let below.
 def main():
     # `continue` skips to the next iteration; `break` exits the loop.
-    j: i64 = 0
+    let j = 0
     while j < 10:
         j = j + 1
         if j == 3:
@@ -17,9 +19,9 @@ def main():
         print(k)
 
     # Loops can be nested; each level gets its own break target.
-    outer: i64 = 0
+    let outer = 0
     while outer < 3:
-        inner: i64 = 0
+        let inner = 0
         while inner < 5:
             inner = inner + 1
             if inner == 2:

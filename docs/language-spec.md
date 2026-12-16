@@ -50,12 +50,17 @@ def add(a: i64, b: i64) -> i64:
 Built-in types: `i64`, `f64`, `bool`, `str`, `unit`, and arrays `[i64]`,
 `[f64]`, `[bool]`, `[str]`. `[unit]` and nested arrays are rejected (E0109).
 
+`int`, `float`, and `string` are pure aliases for `i64`, `f64`, and `str`:
+they name exactly the same types (including inside arrays, e.g. `[string]`
+is `[str]`), so code mixing the two spellings type-checks identically.
+Unknown type names are still E0101.
+
 | Literal | Rules |
 | --- | --- |
-| Integers | Decimal, `_` separators allowed (`1_000_000`); signed 64-bit, overflow is E0004. No hex/octal/binary. |
-| Floats | `1.5`, `2e6`, `6.02e23`, optional `e`/`E` exponent with sign; `_` separators allowed. No `.5`, no suffixes. Invalid floats are E0003. |
+| Integers | Decimal or hex (`0xFF`, `0Xff`), `_` separators allowed (`1_000_000`, `0x10_00`); signed 64-bit, overflow or malformed hex is E0004. No octal/binary. |
+| Floats | `1.5`, `.5`, `2e6`, `6.02e23`, optional `e`/`E` exponent with sign; `_` separators allowed. No suffixes. Invalid floats are E0003. |
 | Booleans | `True`/`False` and `true`/`false`. |
-| Strings | Double-quoted, single-line. Escapes are strict: `\n \r \t \0 \\ \"` only — anything else is E0007, unterminated is E0005. No interpolation. |
+| Strings | Double-quoted, single-line. Escapes are strict: `\n \r \t \0 \\ \" \{ \}` only — anything else is E0007, unterminated is E0005. `{expr}` holes interpolate `str`/`i64`/`f64`/`bool` values (E0239 otherwise; holes are full expressions starting with a name, number, `(`, or `-` — a `{` that does not start a valid hole is literal text, so JSON stays a plain string; nest interpolation through a helper function); `{{` is a literal brace (a lone `}` is plain text). |
 | Arrays | `[1, 2, 3]` infers the element type from the first element. Empty `[]` is always an error (E0219), even with an annotation. A trailing comma is allowed in array literals only — nowhere else in the language. |
 
 There are no implicit conversions. Assigning an `i64` literal to an `f64`
@@ -85,17 +90,26 @@ and storing a `unit` value is E0216. Parameter names colliding with builtin
 
 - `return` / `return expr` — bare `return` in a value function is E0208;
   returning a value from a `unit` function is E0207.
-- `print(expr)` — a statement, not a function. Exactly one argument, printed
-  with a newline. `print` is not a reserved name: you may define your own
-  `print`, but statement-position `print(x)` always means the statement.
-  Printing an array or `unit` passes `melt check` but fails code generation
-  (E0308/E0301) — known wart, avoid it.
+- `print(expr, ...)` — a statement, not a function. One or more arguments:
+  each value is printed, separated by a single space, followed by a newline
+  after the last one (`print("sum", total, 2.5)` prints `sum 22 2.5`).
+  A single argument behaves exactly as before. `print` is not a reserved
+  name: you may define your own `print`, but statement-position `print(x)`
+  always means the statement. Printing an array or `unit` is rejected at
+  check time (E0308/E0301).
 - `if cond:` / `elif cond:` / `else:` — `cond` must be `bool`. There is no
   `else if`; use `elif`.
 - `while cond:` — repeats while `cond` is true.
 - `for v in start..end:` — half-open integer range, `v` is `i64` local to
-  the body, both bounds evaluated once. There is no foreach over
-  arrays/strings; index loops only.
+  the body, both bounds evaluated once. `for v in start..=end:` is the
+  inclusive form: `v` also takes the end value (e.g. `1..=4` yields
+  1, 2, 3, 4). An inclusive range ending at the maximum `i64` still
+  terminates: the final increment is skipped rather than wrapping.
+- `for v in collection:` — foreach over an array or a string. For
+  arrays `v` is each element (for `[str]`, a per-iteration copy you may
+  keep); for strings `v` is each byte as `i64`. The length is re-read
+  each iteration, so growing the collection extends the loop. Iterating
+  anything else is E0238.
 - `break` / `continue` — innermost loop only; outside a loop is E0228.
 - Assignment `name = expr`, indexed `arr[i] = expr`, and compound forms
   `+= -= *= /= %=` on both, including string `+=`. The indexed compound
@@ -116,10 +130,14 @@ Precedence, low to high (all binary operators left-associative):
 | 2 | `and` |
 | 3 | `==` `!=` |
 | 4 | `<` `<=` `>` `>=` |
-| 5 | `+` `-` |
-| 6 | `*` `/` `%` |
-| 7 | unary `-`, `not` |
-| 8 | indexing `a[i]` |
+| 5 | `\|` |
+| 6 | `^` |
+| 7 | `&` |
+| 8 | `<<` `>>` |
+| 9 | `+` `-` |
+| 10 | `*` `/` `%` |
+| 11 | unary `-`, `not`, `~` |
+| 12 | indexing `a[i]` |
 
 `and`/`or` **short-circuit**: the right side runs only when needed. Semantic
 checking still type-checks both sides. Integer division truncates toward
@@ -128,10 +146,19 @@ zero (`-7 / 2 == -3`, `-7 % 2 == -1`).
 Type rules (violations are E0211/E0210):
 
 - `+ - * / %` — both operands the same numeric type; `+` also concatenates
-  `str + str`. String `+=` concatenates too.
-- `==` / `!=` — same type, one of `i64`/`f64`/`bool`/`str`. Arrays and
-  `unit` cannot be compared.
-- `< <= > >=` — numeric only. There is no string ordering.
+  `str + str` and same-element-type arrays (`[i64] + [i64]`, elements
+  copied — `[str]` elements are cloned). String `+=` concatenates too.
+- `==` / `!=` — same type, one of `i64`/`f64`/`bool`/`str`, or two arrays
+  of the same element type (elementwise comparison). `unit` cannot be
+  compared.
+- `< <= > >=` — two `i64`, two `f64`, or two `str` operands (strings compare
+  byte by byte); anything else is E0237.
+- `needle in haystack` — membership: an element value `in` an array of the
+  same element type, or a substring `in` a string; result `bool` (E0240
+  otherwise).
+- `& | ^ << >>` and unary `~` — `i64` operands only, result `i64` (E0236
+  otherwise). `>>` is arithmetic (sign-extending), so `-8 >> 1 == -4`.
+  Bitwise-not is `~x` (so `~0 == -1`).
 - `and`/`or` — `bool` operands. `not` negates `bool`; unary `-` negates
   numbers.
 - Indexing `arr[i]` / `text[i]` — index must be `i64` (E0221 otherwise);
@@ -146,24 +173,31 @@ promotion in assignments, arguments, or returns.
 
 ## Builtins
 
-Available everywhere without imports. Defining any of these 45 names is
+Available everywhere without imports. Defining any of these builtin names is
 E0234. Arity errors are E0227 generally (with specific codes for `len`,
-`to_i64`/`to_f64`, `assert` — see diagnostics below).
+`to_i64`/`to_f64`, `assert` — see diagnostics below). (`print` is not a
+builtin function: it is the print statement described under Statements,
+which accepts one or more space-separated arguments.)
 
 | Function | Signature | Notes |
 | --- | --- | --- |
 | `len` | `(str \| [T]) -> i64` | Bytes for strings, elements for arrays (E0222/E0223) |
 | `clone` | `(str \| [T]) -> same` | Deep copy; error on scalars (E0231) |
 | `assert` | `(bool) -> unit` | Traps the program when false (E0225) |
-| `to_i64` / `to_f64` | `(f64) -> i64` / `(i64) -> f64` | Explicit conversion, truncates (E0224) |
-| `to_str` | `(i64 \| f64) -> str` | Format a number (E0235 otherwise) |
+| `to_i64` / `to_f64` | `(f64) -> i64` / `(i64) -> f64` | Explicit conversion; `to_i64` truncates in range, saturates to the i64 bounds out of range, and maps NaN to 0 (E0224) |
+| `to_str` | `(i64 \| f64 \| bool) -> str` | Format a number, or `true`/`false` for a bool (E0235 otherwise) |
 | `new_i64` etc. | `(count: i64) -> [T]` | Zero-filled dynamic array; `[str]` starts as empty strings |
 | `substr` | `(s: str, start, count: i64) -> str` | Byte range, clamped |
-| `chr` | `(code: i64) -> str` | Unicode code point as UTF-8 |
+| `chr` | `(code: i64) -> str` | Unicode code point as UTF-8; negative, surrogate, and > U+10FFFF codes become U+FFFD |
 | `read_file` | `(path: str) -> str` | Whole file, `""` when unreadable |
 | `write_file` / `append_file` | `(path, content: str) -> bool` | Success flag |
 | `write_f64s` / `read_f64s` | `(path, [f64]) -> bool` / `(path) -> [f64]` | Binary `[i64 count][raw doubles]`; missing file reads empty |
 | `input` | `() -> str` | One stdin line, `""` on EOF |
+| `arg_count` | `() -> i64` | Command-line argument count including the program name; arguments follow `--` in `melt run` |
+| `arg_at` | `(index: i64) -> str` | Command-line argument by index (0 is the program), `""` when out of range |
+| `exit` | `(code: i64) -> unit` | Terminates the program with the given status code; never returns |
+| `push_i64` / `push_f64` / `push_bool` / `push_str` | `([T], T) -> [T]` | New array with the element appended; the original is unchanged |
+| `pop_i64` / `pop_f64` / `pop_bool` / `pop_str` | `([T]) -> [T]` | New array without the last element (empty stays empty) |
 | `rand_f64` / `rand_i64` / `rand_seed` | `() -> f64`, `(bound) -> i64`, `(seed) -> unit` | Deterministic xorshift; same seed, same sequence |
 | `sqrt sin cos tan asin acos atan ln log2 log10 floor ceil round trunc exp tanh sigmoid` | `(f64) -> f64` | libm unary math; `sigmoid(x) = 1/(1+e^-x)` |
 | `pow` `atan2` `fmod` | `(f64, f64) -> f64` | Two-argument math |
@@ -192,7 +226,7 @@ error[E0214]: expected i64, found str
 help: ...
 ```
 
-Code ranges: E0001–E0007 lexer, E0100–E0112 parser, E0200–E0235 semantic
+Code ranges: E0001–E0007 lexer, E0100–E0112 parser, E0200–E0239 semantic
 (ownership E0230–E0235), E0300–E0314 codegen (mostly internal invariants;
 E0301/E0305/E0307/E0308 are user-reachable), E0400–E0406 project/import
 (E0401 `main` in a package, E0403 missing Forge package). Clang failures
@@ -201,8 +235,8 @@ print the executed command, exit status, and Clang output.
 ## Not implemented
 
 Structs, tuples, enums, generics, closures, methods, overloading, default
-or variadic arguments, references/pointers, pattern matching, foreach over
-collections, ranges as values, array resizing/concatenation/equality,
-string ordering, bitwise operators, `++`/`--`, string interpolation,
+or variadic arguments, references/pointers, pattern matching,
+ranges as values, array resizing,
+`++`/`--`,
 multiline strings, comments other than `#`, semicolons, one-line or empty
 blocks, trailing commas outside array literals, and cross-compilation.

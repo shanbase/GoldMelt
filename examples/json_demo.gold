@@ -6,7 +6,7 @@ import json
 # length returns -1 for a missing path.
 
 def main():
-    doc: str = "{\"users\":[{\"name\":\"Ada\",\"age\":36,\"admin\":true},{\"name\":\"Grace\",\"age\":85,\"admin\":false}],\"total\":2}"
+    let doc = "{\"users\":[{\"name\":\"Ada\",\"age\":36,\"admin\":true},{\"name\":\"Grace\",\"age\":85,\"admin\":false}],\"total\":2}"
     print(json.valid(doc))
     print(json.pretty(doc))
     print(json.get_str(doc, "$.users[1].name"))
@@ -15,12 +15,12 @@ def main():
     print(json.kind(doc, "$.users"))
     print(json.length(doc, "$.users"))
     print(json.length(doc, "$.missing"))
-    keys: [str] = json.keys_at(doc, "$.users[0]")
+    let keys = json.keys_at(doc, "$.users[0]")
     print(keys[0] + "," + keys[1] + "," + keys[2])
 
     # Build documents from raw JSON fragments.
-    tags: [str] = ["\"gold\"", "\"native\""]
-    built: str = json.object_text(["owner", "tags"], ["\"shan\"", json.array_text(tags)])
+    let tags = ["\"gold\"", "\"native\""]
+    let built = json.object_text(["owner", "tags"], ["\"shan\"", json.array_text(tags)])
     print(json.compact(built))
     print(json.quote("say \"hi\""))
     print(json.valid("{not json"))

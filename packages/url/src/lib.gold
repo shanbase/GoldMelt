@@ -1,0 +1,199 @@
+# URL splitting and percent-encoding. Works on the URL text itself:
+# scheme://[userinfo@]host[:port][/path][?query][#fragment].
+# Missing pieces come back as "" (or -1 for a missing port).
+
+def url_find(text: str, marker: str) -> i64:
+    if len(marker) == 0:
+        return 0
+    let i: i64 = 0
+    let last: i64 = len(text) - len(marker)
+    while i <= last:
+        if substr(text, i, len(marker)) == marker:
+            return i
+        i += 1
+    return -1
+
+def url_scheme(url: str) -> str:
+    let idx: i64 = url_find(url, "://")
+    if idx <= 0:
+        return ""
+    let scheme: str = substr(url, 0, idx)
+    let i: i64 = 0
+    while i < len(scheme):
+        let c: i64 = scheme[i]
+        let ok: bool = (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 43 or c == 45 or c == 46
+        if not ok:
+            return ""
+        i += 1
+    return scheme
+
+def url_is_absolute(url: str) -> bool:
+    let scheme: str = url_scheme(url)
+    return len(scheme) > 0
+
+def url_rest(url: str) -> str:
+    let idx: i64 = url_find(url, "://")
+    if idx < 0:
+        return clone(url)
+    return substr(url, idx + 3, len(url) - idx - 3)
+
+def url_authority(url: str) -> str:
+    let rest: str = url_rest(url)
+    let end: i64 = len(rest)
+    let i: i64 = 0
+    while i < len(rest):
+        let c: i64 = rest[i]
+        if c == 47 or c == 63 or c == 35:
+            end = i
+            break
+        i += 1
+    return substr(rest, 0, end)
+
+def url_hostport_of(auth: str) -> str:
+    let hostport: str = clone(auth)
+    let at: i64 = -1
+    let i: i64 = 0
+    while i < len(auth):
+        if auth[i] == 64:
+            at = i
+        i += 1
+    if at >= 0:
+        hostport = substr(auth, at + 1, len(auth) - at - 1)
+    return hostport
+
+def url_host(url: str) -> str:
+    let hostport: str = url_hostport_of(url_authority(url))
+    if len(hostport) > 0 and hostport[0] == 91:
+        let j: i64 = 1
+        while j < len(hostport):
+            if hostport[j] == 93:
+                return substr(hostport, 1, j - 1)
+            j += 1
+        return ""
+    let end: i64 = len(hostport)
+    let k: i64 = 0
+    while k < len(hostport):
+        if hostport[k] == 58:
+            end = k
+            break
+        k += 1
+    return substr(hostport, 0, end)
+
+def url_port(url: str) -> i64:
+    let hostport: str = url_hostport_of(url_authority(url))
+    let start: i64 = -1
+    if len(hostport) > 0 and hostport[0] == 91:
+        let j: i64 = 1
+        while j < len(hostport):
+            if hostport[j] == 93:
+                if j + 1 < len(hostport) and hostport[j + 1] == 58:
+                    start = j + 2
+                break
+            j += 1
+    else:
+        let k: i64 = 0
+        while k < len(hostport):
+            if hostport[k] == 58:
+                start = k + 1
+                break
+            k += 1
+    if start < 0:
+        return -1
+    let value: i64 = 0
+    let saw_digit: bool = False
+    let m: i64 = start
+    while m < len(hostport):
+        let d: i64 = hostport[m]
+        if d < 48 or d > 57:
+            break
+        value = value * 10 + (d - 48)
+        saw_digit = True
+        m += 1
+    if not saw_digit:
+        return -1
+    return value
+
+def url_path(url: str) -> str:
+    let rest: str = url_rest(url)
+    let start: i64 = -1
+    let i: i64 = 0
+    while i < len(rest):
+        let c: i64 = rest[i]
+        if c == 47:
+            start = i
+            break
+        if c == 63 or c == 35:
+            return ""
+        i += 1
+    if start < 0:
+        return ""
+    let end: i64 = len(rest)
+    let j: i64 = start
+    while j < len(rest):
+        let cj: i64 = rest[j]
+        if cj == 63 or cj == 35:
+            end = j
+            break
+        j += 1
+    return substr(rest, start, end - start)
+
+def url_query(url: str) -> str:
+    let idx: i64 = url_find(url, "?")
+    if idx < 0:
+        return ""
+    let start: i64 = idx + 1
+    let frag: i64 = url_find(url, "#")
+    let end: i64 = len(url)
+    if frag >= start:
+        end = frag
+    return substr(url, start, end - start)
+
+def url_fragment(url: str) -> str:
+    let idx: i64 = url_find(url, "#")
+    if idx < 0:
+        return ""
+    return substr(url, idx + 1, len(url) - idx - 1)
+
+def url_encode(text: str) -> str:
+    let hexd: str = "0123456789ABCDEF"
+    let out: str = ""
+    let i: i64 = 0
+    while i < len(text):
+        let b: i64 = text[i]
+        let plain: bool = (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 45 or b == 46 or b == 95 or b == 126
+        if plain:
+            out += substr(text, i, 1)
+        else:
+            out += "%"
+            out += substr(hexd, b / 16, 1)
+            out += substr(hexd, b % 16, 1)
+        i += 1
+    return out
+
+def url_hex_value(byte: i64) -> i64:
+    if byte >= 48 and byte <= 57:
+        return byte - 48
+    if byte >= 65 and byte <= 70:
+        return byte - 55
+    if byte >= 97 and byte <= 102:
+        return byte - 87
+    return -1
+
+def url_decode(text: str) -> str:
+    let out: str = ""
+    let i: i64 = 0
+    while i < len(text):
+        let c: i64 = text[i]
+        if c == 37 and i + 2 < len(text):
+            let hi: i64 = url_hex_value(text[i + 1])
+            let lo: i64 = url_hex_value(text[i + 2])
+            if hi >= 0 and lo >= 0:
+                out += chr(hi * 16 + lo)
+                i += 3
+                continue
+        if c == 43:
+            out += " "
+        else:
+            out += substr(text, i, 1)
+        i += 1
+    return out

@@ -5,6 +5,8 @@ import window
 # The grid is a flat [i64] of 0/1 cells; each step writes the next
 # generation into a second grid and the two swap roles. A glider and a
 # blinker are seeded below. Press Esc or close the window to quit.
+# Run it with: melt run examples/life.gold - it animates until
+# you press Esc or close the window.
 
 def step_life(grid: [i64], following: [i64], cols: i64, rows: i64):
     y: i64 = 0

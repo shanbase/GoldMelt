@@ -68,7 +68,7 @@ pub enum StatementKind {
         value: Expression,
     },
     Return(Option<Expression>),
-    Print(Expression),
+    Print(Vec<Expression>),
     If {
         condition: Expression,
         then_body: Vec<Statement>,
@@ -82,6 +82,13 @@ pub enum StatementKind {
         variable: String,
         start: Expression,
         end: Expression,
+        /// True for `start..=end` (inclusive end); false for `start..end`.
+        inclusive: bool,
+        body: Vec<Statement>,
+    },
+    ForEach {
+        variable: String,
+        iterable: Expression,
         body: Vec<Statement>,
     },
     Break,
@@ -126,6 +133,7 @@ pub enum ExpressionKind {
 pub enum UnaryOp {
     Negate,
     Not,
+    BitNot,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
@@ -140,8 +148,14 @@ pub enum BinaryOp {
     LessEqual,
     Greater,
     GreaterEqual,
+    In,
     And,
     Or,
+    BitAnd,
+    BitOr,
+    BitXor,
+    ShiftLeft,
+    ShiftRight,
 }
 
 impl Type {

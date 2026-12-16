@@ -1,6 +1,6 @@
 [package]
 name = "window"
-version = "0.2.0"
+version = "0.3.0"
 
 # Native windows, canvas drawing, and widgets (Win32 backend; stubs on other
 # platforms). Implemented in Rust (src/lib.rs); `window` is the new name,
@@ -390,3 +390,20 @@ name = "save_file_dialog"
 params = ["str", "str"]
 returns = "str"
 names = ["window", "gwindow"]
+
+[[native.function]]
+name = "set_window_title"
+params = ["i64", "str"]
+returns = "bool"
+names = ["window"]
+
+[[native.function]]
+name = "set_clipboard_text"
+params = ["str"]
+returns = "bool"
+names = ["window"]
+
+[[native.function]]
+name = "get_clipboard_text"
+returns = "str"
+names = ["window"]

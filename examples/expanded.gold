@@ -1,13 +1,17 @@
 import math
 import term
 
+# A tour in one file: short-circuit booleans, joining and
+# comparing text, whole-number and decimal arithmetic (i64 is a
+# whole number, f64 a decimal), arrays, the math package, and a
+# half-open for range (1..4 means 1, 2, 3 - the end is excluded).
 def main():
     if False and 10 / 0 == 0:
         print("short-circuit failed")
     if True or 10 / 0 == 0:
         print("boolean expressions short-circuit")
 
-    title: str = "Gold " + "package demo"
+    let title = "Gold " + "package demo"
     print(title)
     if title == "Gold package demo":
         print("strings can be compared")
@@ -18,12 +22,12 @@ def main():
     print(math.mean2(10.0, 14.0))
     print(math.length2(3.0, 4.0))
     print(math.celsius_to_fahrenheit(0.0))
-    values: [i64] = [3, 1, 4]
+    let values = [3, 1, 4]  # a row of whole numbers
     print(math.sum_i64(values))
     values[1] = 9
     print(values[1])
     print(len(values))
-    scores: [f64] = [1.0, 2.0, 3.0]
+    let scores = [1.0, 2.0, 3.0]  # a row of decimal numbers
     print(math.mean_f64(scores))
     print(math.dot_f64(scores, scores))
     math.scale_f64(scores, 2.0)

@@ -1,0 +1,8 @@
+def main():
+    # Same intent as use_after_move.gold: keep using both values.
+    # `clone` gives `t` its own copy, so `s` stays live and usable.
+    s: str = "gold"
+    t: str = clone(s)
+    print(t)
+    print(s)
+    print(s + "!")

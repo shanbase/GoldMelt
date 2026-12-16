@@ -1,6 +1,6 @@
 [package]
 name = "json"
-version = "0.4.0"
+version = "0.5.0"
 
 [native]
 language = "rust"
@@ -98,6 +98,18 @@ names = ["json"]
 
 [[native.function]]
 name = "get_raw"
+params = ["str", "str"]
+returns = "str"
+names = ["json"]
+
+[[native.function]]
+name = "count_keys"
+params = ["str", "str"]
+returns = "i64"
+names = ["json"]
+
+[[native.function]]
+name = "merge_objects"
 params = ["str", "str"]
 returns = "str"
 names = ["json"]

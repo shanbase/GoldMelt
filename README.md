@@ -30,7 +30,7 @@ Or compile a single file, no project needed:
 melt check examples/hello.gold
 melt build examples/hello.gold
 melt run examples/hello.gold
-melt run .melt/build/hello.exe
+melt run .melt/build/hello/hello.exe
 ```
 
 On Windows, the [GoldMelt setup](docs/windows-install.md) installs `melt` and `forge` per-user, puts them first on your PATH, and can install Clang and the VS Code extension for you.
@@ -64,7 +64,7 @@ Builds speak in Melt's own voice on stderr (your program's stdout stays clean):
 [melt] done in 3.172s
 ```
 
-Artifacts (executable, LLVM IR, runtime copies, native libraries) always land in `.melt/build/`. `melt clean` removes only that subdirectory; `.melt/` itself is Melt's per-project state folder and is preserved. `-q` silences the log, `-v` adds `[melt:debug]` phase timings and artifact paths, `--release` switches Clang from `-O0 -g` to `-O2`.
+Artifacts (executable, LLVM IR, runtime copies, native libraries) always land in `.melt/build/<name>-<version>/` — one folder per project version, so bumping the version never overwrites the previous build. `melt clean` removes all of `.melt/build/`; `.melt/` itself is Melt's per-project state folder and is preserved. `-q` silences the log, `-v` adds `[melt:debug]` phase timings and artifact paths, `--release` switches Clang from `-O0 -g` to `-O2`.
 
 ## Language in brief
 
@@ -101,8 +101,10 @@ Third-party and pinned packages come from the [Forge registry](https://github.co
 | Guide | What it covers |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Build Melt, create and run projects, packages, editor setup |
+| [Learn series](docs/learn/README.md) | Beginner lessons: values, functions, loops, text, ownership, packages, and a capstone |
 | [Language reference](docs/language-spec.md) | Syntax, types, operators, builtins, diagnostics |
 | [Memory model](docs/memory-model.md) | Ownership, moves, borrows, deterministic cleanup |
+| [Memory safety](docs/memory-safety.md) | A worked safe/unsafe editor pair with real compiler logs |
 | [Package catalog](docs/packages.md) | Every standard-library function, by package |
 | [CLI reference](docs/cli.md) | Every `melt` and `forge` command and flag |
 | [Forge](docs/forge.md) | Registry installs, lockfiles, the user package store |

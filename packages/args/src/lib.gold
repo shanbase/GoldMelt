@@ -1,0 +1,63 @@
+# Command-line flag helpers over a collected argument list, e.g.
+#   let argv: [str] = new_str(0)
+#   let i: i64 = 0
+#   while i < arg_count():
+#       argv = push_str(argv, arg_at(i))
+#       i += 1
+# Two flag forms are recognised: `--name value` and `--name=value`.
+# A `--` token turns everything after it into positionals.
+
+def args_starts_with(text: str, prefix: str) -> bool:
+    if len(prefix) > len(text):
+        return False
+    return substr(text, 0, len(prefix)) == prefix
+
+def args_has_flag(argv: [str], flag: str) -> bool:
+    let needle: str = flag + "="
+    let i: i64 = 0
+    while i < len(argv):
+        if argv[i] == flag or args_starts_with(argv[i], needle):
+            return True
+        i += 1
+    return False
+
+def args_count_flag(argv: [str], flag: str) -> i64:
+    let needle: str = flag + "="
+    let count: i64 = 0
+    let i: i64 = 0
+    while i < len(argv):
+        if argv[i] == flag or args_starts_with(argv[i], needle):
+            count += 1
+        i += 1
+    return count
+
+def args_flag_value(argv: [str], flag: str, fallback: str) -> str:
+    let needle: str = flag + "="
+    let i: i64 = 0
+    while i < len(argv):
+        let tok: str = argv[i]
+        if args_starts_with(tok, needle):
+            return substr(tok, len(needle), len(tok) - len(needle))
+        if tok == flag:
+            if i + 1 < len(argv):
+                let next: str = argv[i + 1]
+                if not args_starts_with(next, "--"):
+                    return next
+            return clone(fallback)
+        i += 1
+    return clone(fallback)
+
+def args_positional(argv: [str]) -> [str]:
+    let out: [str] = new_str(0)
+    let after_dashes: bool = False
+    let i: i64 = 0
+    while i < len(argv):
+        let tok: str = argv[i]
+        if after_dashes:
+            out = push_str(out, tok)
+        elif tok == "--":
+            after_dashes = True
+        elif len(tok) == 0 or tok[0] != 45:
+            out = push_str(out, tok)
+        i += 1
+    return out

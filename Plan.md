@@ -1,5 +1,15 @@
 # Gold and Melt implementation plan
 
+## 0.5.0 release
+
+- Melt and Forge version 0.5.0 (compiler crate only; installer/extension versions unchanged).
+- Local source-path resolution for `melt build`/`run`/`check`: exact path first, then extensionless `.gold`/`.gld` and `gold/`/`src/`/`examples/` local lookups. Local filesystem only.
+- Friendly syntax (additive, backward compatible): `int`/`float`/`string` type aliases, multi-argument statement `print`, and inclusive `for v in a..=b:` ranges.
+- Modularization (no behavior change): `cli.rs` holds the melt CLI with `main.rs` as a shim; Forge lives in `forge/` (`mod`/`registry`/`install`/`lock`) with `bin/forge.rs` as a shim.
+- Versioned build output: artifacts live in `.melt/build/<name>-<version>/` (source stem for standalone files), so multiple versions coexist; `melt clean` removes all of `.melt/build/`.
+- Language additions: bitwise operators, hex literals, leading-dot floats, string ordering, and `arg_count()`/`arg_at()`/`exit()` builtins.
+- Packages: additions across all eight native packages (0.3.0, `json` 0.5.0), four new pure-Gold packages (`csv`, `calendar`, `hash`, `fmt`, 0.1.0), and a `README.md` + `learn/` + `doc/API.md` for every package, mirrored in the Forge registry. Includes a use-after-free fix in `file.read_lines`.
+
 ## 0.4.4 release
 
 - Project builds from the manifest alone: `melt.toml` is the preferred manifest (`melt init` creates it, `Gold.toml` still accepted), so plain `melt build` needs no source argument; explicit `melt build file.gold` keeps working for ad-hoc files.

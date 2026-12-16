@@ -14,6 +14,12 @@ Window examples open a real window on Windows (the window package is a
 stub with terminal fallbacks elsewhere), so build those with
 `melt build` and run them on a desktop session.
 
+## New to Gold?
+
+Start with the beginner-friendly [Learn series](../docs/learn/README.md):
+seven short lessons that build up from printing text to reading these
+examples. They assume no prior programming experience.
+
 | File | Shows | Interactive? |
 | --- | --- | --- |
 | `hello.gold` | Smallest possible program: `print` a string | No |
@@ -22,6 +28,10 @@ stub with terminal fallbacks elsewhere), so build those with
 | `branches.gld` | `if`/`else` and returning from both branches | No |
 | `expanded.gold` | Short-circuit booleans, string compare/concat, ranges, `math` and `term` packages | No |
 | `ownership.gold` | Moves, `clone()`, borrowing call arguments, `[str]` arrays | No |
+| `memorysafety/safe_ownership.gold` | The move-then-reuse mistake and its `clone()` fix, side by side | No |
+| `memorysafety/use_after_move.gold` | Deliberately broken: reads a moved value (E0230) — run `melt check` on it to see the diagnostic | No (fails check by design) |
+| `memorysafety/text_editor.gold` | A larger text editor built on ownership: borrowed buffer helpers, `clone` snapshots/restore, save round-trip (writes `editor_snapshot.txt`) | No |
+| `memorysafety/text_editor_unsafe.gold` | The same editor with two deliberate ownership bugs (E0230, then E0232) — `melt check` rejects it; see `docs/memory-safety.md` | No (fails check by design) |
 | `break_continue.gold` | `break` and `continue` in nested `while`/`for` loops | No |
 | `dynamic.gold` | `new_*` arrays, string indexing/`substr`/`chr`, seeded randomness, `text` package | No |
 | `json_demo.gold` | `json` package: build, pretty-print, query by path (`has`/`get_raw` checked with `assert`) | No |
@@ -37,6 +47,9 @@ stub with terminal fallbacks elsewhere), so build those with
 | `gui_widgets.gold` | Native widgets (label/entry/button/frame) with stacked layout helpers | Yes - window |
 | `window.gold` | Window dialogs: `show_info` and `ask_yes_no` | Yes - dialog |
 | `window_link.gold` | Minimal program proving the native `window` import links | No |
+| `operators.gold` | Bitwise operators (`&` `|` `^` `~` `<<` `>>`), hex literals, leading-dot floats, string ordering | No |
+| `args_demo.gold` | `arg_count()`/`arg_at(i)` command-line arguments and `exit(code)` (run via `melt run examples/args_demo.gold -- hello world`) | With args |
+| `collections.gold` | Foreach over arrays/strings, array equality and concatenation, string interpolation | No |
 | `packaged/src/main.gold` | A project entry point using a local package dependency | No |
 | `localmath/src/lib.gold` | A tiny library package (`square`, `double_square`) used by `packaged/` | Library (no `main`) |
 

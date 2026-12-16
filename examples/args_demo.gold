@@ -1,0 +1,11 @@
+# Reading command-line arguments with arg_count/arg_at, and exit codes.
+# Try it with:
+#   melt run examples/args_demo.gold -- hello world
+# Arguments after `--` go to your program; arg_at(0) is the program
+# itself, so user arguments start at index 1.
+def main():
+    print(arg_count())
+    for i in 1..arg_count():
+        print(arg_at(i))
+    print(arg_at(99) == "")
+    exit(0)

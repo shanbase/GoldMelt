@@ -1,0 +1,8 @@
+[package]
+name = "calcengine"
+version = "0.1.0"
+entry = "src/lib.gold"
+
+# `text` resolves as a built-in stdlib package by name (see
+# compiler/src/project.rs stdlib_native), so no path dependency is needed.
+[dependencies]

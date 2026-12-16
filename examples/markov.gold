@@ -9,13 +9,14 @@ import text
 # virtual start token); generate(counts, vocab, count, start, steps)
 # samples `steps` words starting from `start` (-1 means the virtual
 # start token). Seeding the math RNG first makes the output repeatable.
+# Run it with: melt run examples/markov.gold (same output every time).
 
 def main():
-    lines: [str] = ["the gold river runs through the pine valley", "the river runs cold and clear in the morning", "gold flows from the mountain to the valley town", "the mill wheel turns gold water into power", "cold water runs clear through the valley", "the town wakes to the sound of the river", "gold light falls on the river at dawn", "the valley sleeps under cold mountain stars"]
-    vocab: [str] = new_str(256)
-    count: i64 = text.collect_vocab(lines, len(lines), vocab)
-    counts: [i64] = text.train_counts(lines, len(lines), vocab, count)
+    let lines = ["the gold river runs through the pine valley", "the river runs cold and clear in the morning", "gold flows from the mountain to the valley town", "the mill wheel turns gold water into power", "cold water runs clear through the valley", "the town wakes to the sound of the river", "gold light falls on the river at dawn", "the valley sleeps under cold mountain stars"]
+    let vocab = new_str(256)
+    let count = text.collect_vocab(lines, len(lines), vocab)
+    let counts = text.train_counts(lines, len(lines), vocab, count)
     math.seed(42)
-    sentence: str = text.generate(counts, vocab, count, -1, 18)
+    let sentence = text.generate(counts, vocab, count, -1, 18)
     print("vocabulary: " + to_str(count) + " words")
     print("generated: " + sentence)

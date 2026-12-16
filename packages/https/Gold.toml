@@ -1,0 +1,40 @@
+[package]
+name = "https"
+version = "0.1.0"
+
+# HTTP(S) client over WinHTTP (Windows; clean-failure stubs elsewhere).
+# Implemented in Rust (src/lib.rs); winhttp.dll is loaded at runtime.
+
+[native]
+language = "rust"
+source = "src/lib.rs"
+
+[[native.function]]
+name = "get_text"
+params = ["str"]
+returns = "str"
+names = ["https"]
+
+[[native.function]]
+name = "get_status"
+params = ["str"]
+returns = "i64"
+names = ["https"]
+
+[[native.function]]
+name = "post_text"
+params = ["str", "str", "str"]
+returns = "str"
+names = ["https"]
+
+[[native.function]]
+name = "post_status"
+params = ["str", "str", "str"]
+returns = "i64"
+names = ["https"]
+
+[[native.function]]
+name = "valid_url"
+params = ["str"]
+returns = "bool"
+names = ["https"]

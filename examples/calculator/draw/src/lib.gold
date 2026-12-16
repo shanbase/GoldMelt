@@ -1,0 +1,134 @@
+import window
+
+# calcdraw — dark-theme canvas drawing helpers for the Gold calculator.
+#
+# Immediate-mode helpers on top of the `window` package: a cohesive dark
+# palette (col_* functions returning packed 0xRRGGBB i64 colors) plus
+# button/panel/text/draw helpers sized for a scientific calculator GUI.
+#
+# Colors are plain i64 values produced by window.rgb(r, g, b); pass them
+# straight to window.fill_rect / draw_rect / draw_text or to the helpers
+# below. `state` arguments use: 0 normal, 1 hover, 2 pressed, 3 disabled.
+
+def col_bg() -> i64:
+    return window.rgb(17, 17, 25)
+
+def col_panel() -> i64:
+    return window.rgb(26, 27, 38)
+
+def col_btn() -> i64:
+    return window.rgb(42, 44, 62)
+
+def col_btn_hover() -> i64:
+    return window.rgb(56, 60, 84)
+
+def col_btn_press() -> i64:
+    return window.rgb(32, 34, 50)
+
+def col_op() -> i64:
+    return window.rgb(64, 80, 140)
+
+def col_fn() -> i64:
+    return window.rgb(52, 66, 110)
+
+def col_sci() -> i64:
+    return window.rgb(88, 60, 120)
+
+def col_equal() -> i64:
+    return window.rgb(40, 110, 200)
+
+def col_text() -> i64:
+    return window.rgb(235, 236, 245)
+
+def col_dim() -> i64:
+    return window.rgb(135, 138, 160)
+
+def col_tab() -> i64:
+    return window.rgb(34, 36, 50)
+
+def col_tab_active() -> i64:
+    return window.rgb(56, 62, 88)
+
+def col_warn() -> i64:
+    return window.rgb(220, 90, 90)
+
+# Extra palette entries used by the helpers and handy for callers.
+
+def col_border() -> i64:
+    return window.rgb(58, 60, 84)
+
+def col_display_bg() -> i64:
+    return window.rgb(10, 10, 16)
+
+def col_display_text() -> i64:
+    return window.rgb(190, 225, 255)
+
+def col_key_border() -> i64:
+    return window.rgb(72, 75, 104)
+
+# --- color arithmetic -------------------------------------------------------
+# Gold has no bitwise operators, so colors are adjusted arithmetically on the
+# packed 0xRRGGBB value. Lightening adds a small per-channel delta; darkening
+# halves the value, which roughly halves each channel. Both stay in range for
+# the dark palette used here.
+
+def lighten(c: i64, amount: i64) -> i64:
+    v: i64 = c + amount
+    if v > 16777215:
+        v = 16777215
+    return v
+
+def darken(c: i64) -> i64:
+    return c / 2
+
+# --- text metrics -----------------------------------------------------------
+# ASCII approximation: average glyph advance is about 0.55 * size pixels.
+
+def text_w_est(text: str, size: i64) -> i64:
+    return len(text) * size * 55 / 100
+
+def text_c(win: i64, cx: i64, cy: i64, text: str, size: i64, color: i64):
+    w: i64 = text_w_est(text, size)
+    window.draw_text(win, cx - w / 2, cy - size / 2, text, color, size)
+
+def text_r(win: i64, rx: i64, y: i64, text: str, size: i64, color: i64):
+    w: i64 = text_w_est(text, size)
+    window.draw_text(win, rx - w, y, text, color, size)
+
+# --- widgets ----------------------------------------------------------------
+
+def panel(win: i64, x: i64, y: i64, w: i64, h: i64):
+    window.fill_rect(win, x, y, w, h, col_panel())
+    window.draw_rect(win, x, y, w, h, col_border(), 1)
+
+def display_box(win: i64, x: i64, y: i64, w: i64, h: i64):
+    window.fill_rect(win, x, y, w, h, col_display_bg())
+    window.draw_rect(win, x, y, w, h, col_fn(), 1)
+
+def button(win: i64, x: i64, y: i64, w: i64, h: i64, label: str, bg: i64, fg: i64, state: i64):
+    face: i64 = bg
+    edge: i64 = col_border()
+    ink: i64 = fg
+    if state == 1:
+        # hover: keep the face, brighten the rim
+        edge = lighten(bg, 1052688)
+    if state == 2:
+        # pressed: sink into a darker face with a lit rim
+        if bg == col_btn():
+            face = col_btn_press()
+        else:
+            face = darken(bg)
+        edge = lighten(bg, 1052688)
+    if state == 3:
+        # disabled: darkened face, dim label, quiet border
+        face = darken(bg)
+        ink = col_dim()
+        edge = col_border()
+    window.fill_rect(win, x, y, w, h, face)
+    window.draw_rect(win, x, y, w, h, edge, 1)
+    size: i64 = h / 3
+    if size < 10:
+        size = 10
+    if size > 22:
+        size = 22
+    text_c(win, x + w / 2, y + h / 2, label, size, ink)

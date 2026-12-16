@@ -1,0 +1,998 @@
+import window
+import text
+
+# Gold Calculator — a scientific expression calculator in a native window.
+#
+# Layout: a tape (history) panel on the left, an expression entry on top,
+# and a 7x8 button grid on the right. Buttons either insert expression
+# text or trigger actions (memory, editing, evaluation). The "2nd" button
+# swaps the scientific buttons to their inverse/secondary functions and
+# "DEG" toggles degree/radian mode for the trig functions.
+#
+# The expression engine is a tokenizer + recursive-descent parser +
+# function evaluator. Expressions support + - * / ^, parentheses,
+# postfix % (percent) and ! (factorial), implicit multiplication
+# (2pi, 3(4+1), )( ), constants pi/e/tau/phi/ans, and ~45 named
+# functions. Everything is plain f64.
+#
+# Run it with: melt run examples/calculator.gold
+
+# ---------------------------------------------------------------------------
+# Token kinds produced by the tokenizer
+#   0 = number   1 = name     2 = '+'       3 = '-'
+#   4 = '*'      5 = '/'      6 = '^'       7 = '('
+#   8 = ')'      9 = ','     10 = '%'      11 = '!'
+# ---------------------------------------------------------------------------
+
+# --- character classes ------------------------------------------------------
+
+def is_space_b(b: i64) -> bool:
+    return b == 32 or b == 9 or b == 10 or b == 13
+
+def is_digit_b(b: i64) -> bool:
+    return b >= 48 and b <= 57
+
+def is_name_start_b(b: i64) -> bool:
+    return (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 95
+
+def is_name_char_b(b: i64) -> bool:
+    if is_name_start_b(b):
+        return true
+    return is_digit_b(b)
+
+# --- tokenizer ---------------------------------------------------------------
+# Fills tk (kinds), tv (number values), tt (names). Returns token count.
+# ef[0] is set to 1 on a bad character. Capacity is the array length.
+
+def tokenize(expr: str, tk: [i64], tv: [f64], tt: [str], ef: [i64]) -> i64:
+    n: i64 = 0
+    i: i64 = 0
+    len_e: i64 = len(expr)
+    while i < len_e:
+        b: i64 = expr[i]
+        if is_space_b(b):
+            i = i + 1
+        elif is_digit_b(b) or (b == 46 and i + 1 < len_e and is_digit_b(expr[i + 1])):
+            # number: digits, optional fraction, optional exponent
+            ival: f64 = 0.0
+            while i < len_e and is_digit_b(expr[i]):
+                ival = ival * 10.0 + to_f64(expr[i] - 48)
+                i = i + 1
+            fval: f64 = 0.0
+            fscale: f64 = 1.0
+            if i < len_e and expr[i] == 46:
+                i = i + 1
+                while i < len_e and is_digit_b(expr[i]):
+                    fscale = fscale * 10.0
+                    fval = fval * 10.0 + to_f64(expr[i] - 48)
+                    i = i + 1
+            val: f64 = ival + fval / fscale
+            # exponent: e/E followed by digits or a signed digit run
+            if i < len_e and (expr[i] == 101 or expr[i] == 69):
+                j: i64 = i + 1
+                esign: i64 = 1
+                if j < len_e and (expr[j] == 43 or expr[j] == 45):
+                    if expr[j] == 45:
+                        esign = -1
+                    j = j + 1
+                if j < len_e and is_digit_b(expr[j]):
+                    eval_: i64 = 0
+                    while j < len_e and is_digit_b(expr[j]):
+                        eval_ = eval_ * 10 + (expr[j] - 48)
+                        j = j + 1
+                    val = val * pow(10.0, to_f64(esign * eval_))
+                    i = j
+            if n < 400:
+                tk[n] = 0
+                tv[n] = val
+                n = n + 1
+            else:
+                ef[0] = 1
+                return n
+        elif is_name_start_b(b):
+            m: i64 = i
+            while m < len_e and is_name_char_b(expr[m]):
+                m = m + 1
+            nm: str = text.lower(substr(expr, i, m - i))
+            if n < 400:
+                tk[n] = 1
+                tt[n] = nm
+                n = n + 1
+            else:
+                ef[0] = 1
+                return n
+            i = m
+        elif b == 43:
+            if n < 400:
+                tk[n] = 2
+            n = n + 1
+            i = i + 1
+        elif b == 45:
+            if n < 400:
+                tk[n] = 3
+            n = n + 1
+            i = i + 1
+        elif b == 42:
+            if n < 400:
+                tk[n] = 4
+            n = n + 1
+            i = i + 1
+        elif b == 47:
+            if n < 400:
+                tk[n] = 5
+            n = n + 1
+            i = i + 1
+        elif b == 94:
+            if n < 400:
+                tk[n] = 6
+            n = n + 1
+            i = i + 1
+        elif b == 40:
+            if n < 400:
+                tk[n] = 7
+            n = n + 1
+            i = i + 1
+        elif b == 41:
+            if n < 400:
+                tk[n] = 8
+            n = n + 1
+            i = i + 1
+        elif b == 44:
+            if n < 400:
+                tk[n] = 9
+            n = n + 1
+            i = i + 1
+        elif b == 37:
+            if n < 400:
+                tk[n] = 10
+            n = n + 1
+            i = i + 1
+        elif b == 33:
+            if n < 400:
+                tk[n] = 11
+            n = n + 1
+            i = i + 1
+        else:
+            ef[0] = 1
+            return n
+    return n
+
+# --- parser ------------------------------------------------------------------
+# ctx[0] = token position, ctx[1] = error flag, ctx[2] = error code.
+# Error codes: 1 unexpected token, 2 expected ')', 3 unknown name,
+# 4 bad argument count, 5 domain error, 6 empty/bad input.
+
+def pk(tk: [i64], n: i64, ctx: [i64]) -> i64:
+    if ctx[0] >= n:
+        return -1
+    return tk[ctx[0]]
+
+def perr(ctx: [i64], code: i64) -> i64:
+    ctx[1] = 1
+    ctx[2] = code
+    return 0
+
+def parse_expr(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    left: f64 = parse_term(tk, tv, tt, n, ctx, cfg, nums)
+    right: f64 = 0.0
+    while ctx[1] == 0:
+        k: i64 = pk(tk, n, ctx)
+        if k == 2:
+            ctx[0] = ctx[0] + 1
+            right = parse_term(tk, tv, tt, n, ctx, cfg, nums)
+            left = left + right
+        elif k == 3:
+            ctx[0] = ctx[0] + 1
+            right = parse_term(tk, tv, tt, n, ctx, cfg, nums)
+            left = left - right
+        else:
+            break
+    return left
+
+def parse_term(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    left: f64 = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+    right: f64 = 0.0
+    while ctx[1] == 0:
+        k: i64 = pk(tk, n, ctx)
+        if k == 4:
+            ctx[0] = ctx[0] + 1
+            right = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+            left = left * right
+        elif k == 5:
+            ctx[0] = ctx[0] + 1
+            right = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+            left = left / right
+        elif k == 0 or k == 1 or k == 7:
+            # implicit multiplication: 2pi, 3(4), )(, 2sin(0)
+            right = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+            left = left * right
+        else:
+            break
+    return left
+
+def parse_unary(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    k: i64 = pk(tk, n, ctx)
+    if k == 3:
+        ctx[0] = ctx[0] + 1
+        return -parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+    if k == 2:
+        ctx[0] = ctx[0] + 1
+        return parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+    return parse_power(tk, tv, tt, n, ctx, cfg, nums)
+
+def parse_power(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    base: f64 = parse_postfix(tk, tv, tt, n, ctx, cfg, nums)
+    if ctx[1] == 0 and pk(tk, n, ctx) == 6:
+        ctx[0] = ctx[0] + 1
+        ex: f64 = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+        if ctx[1] == 0:
+            r: f64 = pow(base, ex)
+            if r != r:
+                perr(ctx, 5)
+                return 0.0
+            return r
+    return base
+
+def parse_postfix(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    v: f64 = parse_atom(tk, tv, tt, n, ctx, cfg, nums)
+    while ctx[1] == 0:
+        k: i64 = pk(tk, n, ctx)
+        if k == 10:
+            ctx[0] = ctx[0] + 1
+            v = v / 100.0
+        elif k == 11:
+            ctx[0] = ctx[0] + 1
+            f: f64 = factorial(v)
+            if f < 0.0:
+                perr(ctx, 5)
+                return 0.0
+            v = f
+        else:
+            break
+    return v
+
+def parse_atom(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    k: i64 = pk(tk, n, ctx)
+    if k == 0:
+        v: f64 = tv[ctx[0]]
+        ctx[0] = ctx[0] + 1
+        return v
+    if k == 7:
+        ctx[0] = ctx[0] + 1
+        pv: f64 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+        if ctx[1] == 1:
+            return 0.0
+        if pk(tk, n, ctx) != 8:
+            perr(ctx, 2)
+            return 0.0
+        ctx[0] = ctx[0] + 1
+        return pv
+    if k == 1:
+        nm: str = tt[ctx[0]]
+        ctx[0] = ctx[0] + 1
+        if nm == "pi":
+            return 3.141592653589793
+        if nm == "e":
+            return 2.718281828459045
+        if nm == "tau":
+            return 6.283185307179586
+        if nm == "phi":
+            return 1.618033988749895
+        if nm == "ans":
+            return nums[0]
+        if pk(tk, n, ctx) == 7:
+            # function call: name '(' args ')'
+            ctx[0] = ctx[0] + 1
+            a1: f64 = 0.0
+            a2: f64 = 0.0
+            a3: f64 = 0.0
+            a4: f64 = 0.0
+            cnt: i64 = 0
+            if pk(tk, n, ctx) != 8:
+                a1 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                cnt = 1
+                while ctx[1] == 0 and pk(tk, n, ctx) == 9:
+                    ctx[0] = ctx[0] + 1
+                    if cnt == 1:
+                        a2 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                    elif cnt == 2:
+                        a3 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                    elif cnt == 3:
+                        a4 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                    else:
+                        perr(ctx, 4)
+                        return 0.0
+                    cnt = cnt + 1
+                if ctx[1] == 1:
+                    return 0.0
+            if pk(tk, n, ctx) != 8:
+                perr(ctx, 2)
+                return 0.0
+            ctx[0] = ctx[0] + 1
+            return eval_func(nm, a1, a2, a3, a4, cnt, cfg, nums, ctx)
+        if nm == "rand":
+            return eval_func(nm, 0.0, 0.0, 0.0, 0.0, 0, cfg, nums, ctx)
+        perr(ctx, 3)
+        return 0.0
+    perr(ctx, 1)
+    return 0.0
+
+# --- evaluation --------------------------------------------------------------
+# Entry point for the GUI: tokenize + parse + check full consumption.
+
+def eval_entry(expr: str, cfg: [i64], nums: [f64], tk: [i64], tv: [f64], tt: [str], ctx: [i64], ef: [i64]) -> f64:
+    ctx[0] = 0
+    ctx[1] = 0
+    ctx[2] = 0
+    ef[0] = 0
+    n: i64 = tokenize(expr, tk, tv, tt, ef)
+    if ef[0] == 1 or n == 0:
+        ctx[1] = 1
+        ctx[2] = 6
+        return 0.0
+    v: f64 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+    if ctx[1] == 1:
+        return 0.0
+    if ctx[0] != n:
+        ctx[1] = 1
+        ctx[2] = 1
+        return 0.0
+    return v
+
+def err_msg(code: i64) -> str:
+    if code == 1:
+        return "unexpected token"
+    if code == 2:
+        return "expected )"
+    if code == 3:
+        return "unknown name"
+    if code == 4:
+        return "bad argument count"
+    if code == 5:
+        return "domain error"
+    return "bad expression"
+
+def factorial(v: f64) -> f64:
+    if v < 0.0 or v != floor(v) or v > 170.0:
+        return -1.0
+    r: f64 = 1.0
+    i: f64 = 1.0
+    while i <= v:
+        r = r * i
+        i = i + 1.0
+    return r
+
+def to_rad(x: f64, deg: bool) -> f64:
+    if deg:
+        return x * 3.141592653589793 / 180.0
+    return x
+
+def from_rad(x: f64, deg: bool) -> f64:
+    if deg:
+        return x * 180.0 / 3.141592653589793
+    return x
+
+# Named functions callable from expressions. cnt = argument count.
+def eval_func(nm: str, a1: f64, a2: f64, a3: f64, a4: f64, cnt: i64, cfg: [i64], nums: [f64], ctx: [i64]) -> f64:
+    deg: bool = cfg[0] == 0
+    if nm == "rand":
+        if cnt == 0:
+            return rand_f64()
+        if cnt == 1:
+            return rand_f64() * a1
+        perr(ctx, 4)
+        return 0.0
+    if nm == "sin":
+        if cnt == 1:
+            return sin(to_rad(a1, deg))
+    if nm == "cos":
+        if cnt == 1:
+            return cos(to_rad(a1, deg))
+    if nm == "tan":
+        if cnt == 1:
+            return tan(to_rad(a1, deg))
+    if nm == "asin":
+        if cnt == 1:
+            if a1 < -1.0 or a1 > 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return from_rad(asin(a1), deg)
+    if nm == "acos":
+        if cnt == 1:
+            if a1 < -1.0 or a1 > 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return from_rad(acos(a1), deg)
+    if nm == "atan":
+        if cnt == 1:
+            return from_rad(atan(a1), deg)
+    if nm == "atan2":
+        if cnt == 2:
+            return from_rad(atan2(a1, a2), deg)
+    if nm == "sinh":
+        if cnt == 1:
+            return (exp(a1) - exp(-a1)) / 2.0
+    if nm == "cosh":
+        if cnt == 1:
+            return (exp(a1) + exp(-a1)) / 2.0
+    if nm == "tanh":
+        if cnt == 1:
+            return tanh(a1)
+    if nm == "asinh":
+        if cnt == 1:
+            return ln(a1 + sqrt(a1 * a1 + 1.0))
+    if nm == "acosh":
+        if cnt == 1:
+            if a1 < 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return ln(a1 + sqrt(a1 * a1 - 1.0))
+    if nm == "atanh":
+        if cnt == 1:
+            if a1 <= -1.0 or a1 >= 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return 0.5 * ln((1.0 + a1) / (1.0 - a1))
+    if nm == "sqrt":
+        if cnt == 1:
+            if a1 < 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return sqrt(a1)
+    if nm == "cbrt":
+        if cnt == 1:
+            if a1 < 0.0:
+                return -pow(-a1, 0.3333333333333333)
+            return pow(a1, 0.3333333333333333)
+    if nm == "exp":
+        if cnt == 1:
+            return exp(a1)
+    if nm == "exp10":
+        if cnt == 1:
+            return pow(10.0, a1)
+    if nm == "ln":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return ln(a1)
+    if nm == "log":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return log10(a1)
+    if nm == "log2":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return log2(a1)
+    if nm == "log10":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return log10(a1)
+    if nm == "abs":
+        if cnt == 1:
+            return abs(a1)
+    if nm == "sgn":
+        if cnt == 1:
+            if a1 > 0.0:
+                return 1.0
+            if a1 < 0.0:
+                return -1.0
+            return 0.0
+    if nm == "floor":
+        if cnt == 1:
+            return floor(a1)
+    if nm == "ceil":
+        if cnt == 1:
+            return ceil(a1)
+    if nm == "round":
+        if cnt == 1:
+            return round(a1)
+    if nm == "trunc":
+        if cnt == 1:
+            return trunc(a1)
+    if nm == "frac":
+        if cnt == 1:
+            return a1 - floor(a1)
+    if nm == "int":
+        if cnt == 1:
+            return trunc(a1)
+    if nm == "pow":
+        if cnt == 2:
+            r: f64 = pow(a1, a2)
+            if r != r:
+                perr(ctx, 5)
+                return 0.0
+            return r
+    if nm == "min":
+        if cnt == 2:
+            if a1 < a2:
+                return a1
+            return a2
+    if nm == "max":
+        if cnt == 2:
+            if a1 > a2:
+                return a1
+            return a2
+    if nm == "mod":
+        if cnt == 2:
+            return fmod(a1, a2)
+    if nm == "gcd":
+        if cnt == 2:
+            x: i64 = to_i64(abs(a1))
+            y: i64 = to_i64(abs(a2))
+            while y != 0:
+                t: i64 = x % y
+                x = y
+                y = t
+            return to_f64(x)
+    if nm == "inv":
+        if cnt == 1:
+            return 1.0 / a1
+    if nm == "fact":
+        if cnt == 1:
+            f: f64 = factorial(a1)
+            if f < 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return f
+    perr(ctx, 3)
+    return 0.0
+
+# --- number formatting -------------------------------------------------------
+# fmt_num produces a compact decimal string: integers print plainly,
+# fractions get up to ~12 significant digits, extremes use e-notation.
+
+def fmt_fixed(m: f64, dec: i64) -> str:
+    # m >= 0, formats with exactly `dec` fractional digits then trims zeros
+    ip: f64 = floor(m)
+    s: str = to_str(to_i64(ip))
+    if dec > 0:
+        fp: f64 = m - ip
+        frac: str = ""
+        i: i64 = 0
+        while i < dec:
+            fp = fp * 10.0
+            d: i64 = to_i64(floor(fp))
+            if d > 9:
+                d = 9
+            frac = frac + chr(48 + d)
+            fp = fp - floor(fp)
+            i = i + 1
+        while len(frac) > 0 and frac[len(frac) - 1] == 48:
+            frac = substr(frac, 0, len(frac) - 1)
+        if len(frac) > 0:
+            s = s + "." + frac
+    return s
+
+def fmt_sci(av: f64) -> str:
+    # av > 0, very large or very small: d.ddde<exp>
+    e: i64 = 0
+    t: f64 = av
+    while t >= 10.0:
+        t = t / 10.0
+        e = e + 1
+    while t < 1.0:
+        t = t * 10.0
+        e = e - 1
+    mant: f64 = av / pow(10.0, to_f64(e))
+    mr: f64 = floor(mant * 100000000000.0 + 0.5) / 100000000000.0
+    if mr >= 10.0:
+        mr = mr / 10.0
+        e = e + 1
+    return fmt_fixed(mr, 11) + "e" + to_str(e)
+
+def fmt_pos(av: f64) -> str:
+    # av > 0
+    intpart: f64 = floor(av)
+    int_digits: i64 = 0
+    t: f64 = intpart
+    while t >= 1.0:
+        t = t / 10.0
+        int_digits = int_digits + 1
+    if av >= 1000000000000.0 or av < 0.000000001:
+        return fmt_sci(av)
+    dec: i64 = 12 - int_digits
+    if dec < 0:
+        dec = 0
+    if dec > 12:
+        dec = 12
+    scale: f64 = pow(10.0, to_f64(dec))
+    r: f64 = floor(av * scale + 0.5) / scale
+    return fmt_fixed(r, dec)
+
+def fmt_num(v: f64) -> str:
+    if v != v:
+        return "nan"
+    if v > 1e308:
+        return "inf"
+    if v < -1e308:
+        return "-inf"
+    av: f64 = abs(v)
+    if av == 0.0:
+        return "0"
+    if v == floor(v) and av < 9000000000000000.0:
+        return to_str(to_i64(v))
+    if v < 0.0:
+        return "-" + fmt_pos(av)
+    return fmt_pos(av)
+
+# True when s is a plain numeric literal (optional sign, digits, one dot,
+# optional exponent) — used by the ± button to decide negate vs wrap.
+def is_plain_num(s: str) -> bool:
+    n: i64 = len(s)
+    if n == 0:
+        return false
+    i: i64 = 0
+    if s[0] == 45:
+        i = 1
+    digits: i64 = 0
+    dots: i64 = 0
+    while i < n:
+        b: i64 = s[i]
+        if is_digit_b(b):
+            digits = digits + 1
+            i = i + 1
+        elif b == 46:
+            dots = dots + 1
+            if dots > 1:
+                return false
+            i = i + 1
+        elif b == 101 or b == 69:
+            # exponent: must be followed by optional sign + digits
+            j: i64 = i + 1
+            if j < n and (s[j] == 43 or s[j] == 45):
+                j = j + 1
+            if j >= n or not is_digit_b(s[j]):
+                return false
+            while j < n and is_digit_b(s[j]):
+                j = j + 1
+            i = j
+        else:
+            return false
+    return digits > 0
+
+# --- GUI helpers -------------------------------------------------------------
+
+def ins_text(disp: i64, cfg: [i64], txt: str, operand: i64) -> i64:
+    # Append txt to the entry; when the entry holds a finished result
+    # (cfg[3] == 1) an operand replaces it instead of appending.
+    cur: str = window.widget_text(disp)
+    if cfg[3] == 1 and operand == 1:
+        cur = clone(txt)
+    else:
+        cur = cur + txt
+    if len(cur) > 200:
+        cur = substr(cur, len(cur) - 200, 200)
+    window.widget_set_text(disp, cur)
+    window.widget_focus(disp)
+    cfg[3] = 0
+    return 0
+
+def refresh_status(statl: i64, cfg: [i64], nums: [f64]) -> i64:
+    s: str = ""
+    if cfg[0] == 0:
+        s = s + "Deg"
+    else:
+        s = s + "Rad"
+    if nums[1] != 0.0:
+        s = s + "   M"
+    if cfg[1] == 1:
+        s = s + "   2nd"
+    window.widget_set_text(statl, s)
+    return 0
+
+def hist_push(hn: [i64], he: [str], hr: [str], e: str, r: str) -> i64:
+    if hn[0] >= 80:
+        i: i64 = 0
+        while i < 79:
+            he[i] = he[i + 1]
+            hr[i] = hr[i + 1]
+            i = i + 1
+        hn[0] = 79
+    he[hn[0]] = clone(e)
+    hr[hn[0]] = clone(r)
+    hn[0] = hn[0] + 1
+    return 0
+
+def refresh_hist(hbtn: [i64], hup: i64, hdn: i64, hclr: i64, he: [str], hr: [str], hn: [i64], ho: [i64]) -> i64:
+    row: i64 = 0
+    while row < 13:
+        idx: i64 = hn[0] - 1 - ho[0] - row
+        if idx >= 0 and idx < hn[0]:
+            window.widget_set_text(hbtn[row], he[idx] + " = " + hr[idx])
+        else:
+            window.widget_set_text(hbtn[row], "")
+        row = row + 1
+    maxoff: i64 = hn[0] - 13
+    if maxoff < 0:
+        maxoff = 0
+    if ho[0] < maxoff:
+        window.widget_set_enabled(hup, 1)
+    else:
+        window.widget_set_enabled(hup, 0)
+    if ho[0] > 0:
+        window.widget_set_enabled(hdn, 1)
+    else:
+        window.widget_set_enabled(hdn, 0)
+    if hn[0] > 0:
+        window.widget_set_enabled(hclr, 1)
+    else:
+        window.widget_set_enabled(hclr, 0)
+    return 0
+
+# --- button tables -----------------------------------------------------------
+# bl1/bl2: button labels (primary / 2nd layer). ins1/ins2: the expression
+# text each button inserts ("" for action buttons). 56 grid buttons in
+# row-major order; the sci column is c0-3, the pad is c4-7.
+
+def main():
+    win: i64 = window.open_window("Gold Calculator", 1200, 860)
+    if win == 0:
+        print("could not open a window")
+        return
+
+    # --- state ----------------------------------------------------------------
+    cfg: [i64] = new_i64(8)      # 0 deg/rad, 1 2nd, 2 spare, 3 just-evaluated
+    nums: [f64] = new_f64(4)     # 0 ans, 1 memory
+    hn: [i64] = new_i64(1)       # history count
+    ho: [i64] = new_i64(1)       # history scroll offset
+    he: [str] = new_str(80)      # history expressions
+    hr: [str] = new_str(80)      # history results
+    tk: [i64] = new_i64(400)
+    tv: [f64] = new_f64(400)
+    tt: [str] = new_str(400)
+    ctx: [i64] = new_i64(8)
+    ef: [i64] = new_i64(2)
+    gbtn: [i64] = new_i64(56)
+    hbtn: [i64] = new_i64(13)
+    hn[0] = 0
+    ho[0] = 0
+    nums[0] = 0.0
+    nums[1] = 0.0
+
+    # --- header ---------------------------------------------------------------
+    window.label(win, "Gold Calculator", 16, 8, 400, 24)
+    hint: i64 = window.label(win, "type an expression or use the buttons - = evaluates", 420, 12, 480, 18)
+    b2nd: i64 = window.button(win, "2nd", 950, 6, 90, 30)
+    bdeg: i64 = window.button(win, "DEG", 1050, 6, 90, 30)
+
+    # --- display --------------------------------------------------------------
+    disp: i64 = window.entry(win, 16, 42, 1168, 46)
+    exprl: i64 = window.label(win, "", 16, 94, 1168, 18)
+    statl: i64 = window.label(win, "", 16, 114, 1168, 16)
+    window.widget_focus(disp)
+
+    # --- tape (history) -------------------------------------------------------
+    window.label(win, "Tape", 16, 140, 260, 20)
+    row: i64 = 0
+    while row < 13:
+        hbtn[row] = window.button(win, "", 16, 164 + row * 46, 260, 42)
+        row = row + 1
+    hup: i64 = window.button(win, "earlier", 16, 764, 84, 30)
+    hdn: i64 = window.button(win, "later", 108, 764, 84, 30)
+    hclr: i64 = window.button(win, "clear", 200, 764, 76, 30)
+
+    # --- button grid ----------------------------------------------------------
+    bl1: [str] = ["MC", "MR", "M+", "M-", "7", "8", "9", "÷", "MS", "Ans", "π", "e", "4", "5", "6", "×", "sin(", "cos(", "tan(", "ln(", "1", "2", "3", "−", "log(", "√x", "x!", "x²", "±", "0", ".", "+", "x³", "1/x", "e^x", "abs(", "(", ")", "%", "^", "floor(", "ceil(", "round(", "rand(", "⌫", "CE", "AC", "=", "sinh(", "cosh(", "tanh(", "asinh(", "min(", "max(", "pow(", ","]
+    bl2: [str] = ["MC", "MR", "M+", "M-", "7", "8", "9", "÷", "MS", "Ans", "π", "e", "4", "5", "6", "×", "asin(", "acos(", "atan(", "exp(", "1", "2", "3", "−", "log2(", "cbrt(", "x!", "x²", "±", "0", ".", "+", "x³", "1/x", "exp10(", "sgn(", "(", ")", "%", "^", "trunc(", "round(", "frac(", "rand(", "⌫", "CE", "AC", "=", "asinh(", "acosh(", "atanh(", "sinh(", "min(", "max(", "pow(", ","]
+    ins1: [str] = ["", "", "", "", "7", "8", "9", "/", "", "ans", "pi", "e", "4", "5", "6", "*", "sin(", "cos(", "tan(", "ln(", "1", "2", "3", "-", "log(", "sqrt(", "!", "^2", "", "0", ".", "+", "^3", "inv(", "exp(", "abs(", "(", ")", "%", "^", "floor(", "ceil(", "round(", "rand(", "", "", "", "", "sinh(", "cosh(", "tanh(", "asinh(", "min(", "max(", "pow(", ","]
+    ins2: [str] = ["", "", "", "", "7", "8", "9", "/", "", "ans", "pi", "e", "4", "5", "6", "*", "asin(", "acos(", "atan(", "exp(", "1", "2", "3", "-", "log2(", "cbrt(", "!", "^2", "", "0", ".", "+", "^3", "inv(", "exp10(", "sgn(", "(", ")", "%", "^", "trunc(", "round(", "frac(", "rand(", "", "", "", "", "asinh(", "acosh(", "atanh(", "sinh(", "min(", "max(", "pow(", ","]
+
+    r: i64 = 0
+    while r < 7:
+        c: i64 = 0
+        while c < 8:
+            idx: i64 = r * 8 + c
+            x: i64 = 288 + c * 113
+            y: i64 = 136 + r * 96
+            gbtn[idx] = window.button(win, bl1[idx], x, y, 109, 92)
+            c = c + 1
+        r = r + 1
+
+    events: [i64] = new_i64(8)
+    running: bool = true
+    refresh_status(statl, cfg, nums)
+    refresh_hist(hbtn, hup, hdn, hclr, he, hr, hn, ho)
+
+    # --- event loop -----------------------------------------------------------
+    while running and window.window_is_open(win):
+        kind: i64 = window.poll(win, events)
+        while kind != window.event_none():
+            if kind == window.event_quit():
+                running = false
+            elif kind == window.event_command():
+                w: i64 = window.event_widget(events)
+                if w == b2nd:
+                    cfg[1] = 1 - cfg[1]
+                    i: i64 = 0
+                    while i < 56:
+                        if cfg[1] == 1:
+                            window.widget_set_text(gbtn[i], bl2[i])
+                        else:
+                            window.widget_set_text(gbtn[i], bl1[i])
+                        i = i + 1
+                    refresh_status(statl, cfg, nums)
+                elif w == bdeg:
+                    cfg[0] = 1 - cfg[0]
+                    refresh_status(statl, cfg, nums)
+                elif w == disp:
+                    # Enter in the entry evaluates, same as the = button
+                    t: str = window.widget_text(disp)
+                    if len(text.trim(t)) > 0:
+                        v: f64 = eval_entry(t, cfg, nums, tk, tv, tt, ctx, ef)
+                        if ctx[1] == 1:
+                            window.widget_set_text(exprl, t + " = Error")
+                            window.widget_set_text(statl, err_msg(ctx[2]))
+                            window.widget_set_text(disp, "Error")
+                            cfg[3] = 1
+                        else:
+                            rs: str = fmt_num(v)
+                            nums[0] = v
+                            short: str = clone(t)
+                            if len(t) > 48:
+                                short = substr(t, len(t) - 48, 48)
+                            window.widget_set_text(exprl, short + " = " + rs)
+                            hist_push(hn, he, hr, short, rs)
+                            window.widget_set_text(disp, rs)
+                            cfg[3] = 1
+                            window.widget_set_text(statl, "")
+                        refresh_status(statl, cfg, nums)
+                        refresh_hist(hbtn, hup, hdn, hclr, he, hr, hn, ho)
+                    else:
+                        window.widget_set_text(statl, "empty expression")
+                elif w == hup:
+                    maxoff: i64 = hn[0] - 13
+                    if maxoff < 0:
+                        maxoff = 0
+                    if ho[0] < maxoff:
+                        ho[0] = ho[0] + 1
+                    refresh_hist(hbtn, hup, hdn, hclr, he, hr, hn, ho)
+                elif w == hdn:
+                    if ho[0] > 0:
+                        ho[0] = ho[0] - 1
+                    refresh_hist(hbtn, hup, hdn, hclr, he, hr, hn, ho)
+                elif w == hclr:
+                    ci: i64 = 0
+                    while ci < 80:
+                        he[ci] = ""
+                        hr[ci] = ""
+                        ci = ci + 1
+                    hn[0] = 0
+                    ho[0] = 0
+                    refresh_hist(hbtn, hup, hdn, hclr, he, hr, hn, ho)
+                else:
+                    # grid button or tape recall
+                    gi: i64 = -1
+                    fi: i64 = 0
+                    while fi < 56:
+                        if gbtn[fi] == w:
+                            gi = fi
+                            fi = 56
+                        else:
+                            fi = fi + 1
+                    if gi >= 0:
+                        if gi == 47:
+                            # = evaluates
+                            t2: str = window.widget_text(disp)
+                            if len(text.trim(t2)) > 0:
+                                v2: f64 = eval_entry(t2, cfg, nums, tk, tv, tt, ctx, ef)
+                                if ctx[1] == 1:
+                                    window.widget_set_text(exprl, t2 + " = Error")
+                                    window.widget_set_text(statl, err_msg(ctx[2]))
+                                    window.widget_set_text(disp, "Error")
+                                    cfg[3] = 1
+                                else:
+                                    rs2: str = fmt_num(v2)
+                                    nums[0] = v2
+                                    short2: str = clone(t2)
+                                    if len(t2) > 48:
+                                        short2 = substr(t2, len(t2) - 48, 48)
+                                    window.widget_set_text(exprl, short2 + " = " + rs2)
+                                    hist_push(hn, he, hr, short2, rs2)
+                                    window.widget_set_text(disp, rs2)
+                                    cfg[3] = 1
+                                    window.widget_set_text(statl, "")
+                                refresh_status(statl, cfg, nums)
+                                refresh_hist(hbtn, hup, hdn, hclr, he, hr, hn, ho)
+                            else:
+                                window.widget_set_text(statl, "empty expression")
+                        elif gi == 0:
+                            nums[1] = 0.0
+                            refresh_status(statl, cfg, nums)
+                        elif gi == 1:
+                            ins_text(disp, cfg, fmt_num(nums[1]), 1)
+                            refresh_status(statl, cfg, nums)
+                        elif gi == 2 or gi == 3:
+                            v3: f64 = eval_entry(window.widget_text(disp), cfg, nums, tk, tv, tt, ctx, ef)
+                            if ctx[1] == 1:
+                                window.widget_set_text(statl, "Error: " + err_msg(ctx[2]))
+                            else:
+                                if gi == 2:
+                                    nums[1] = nums[1] + v3
+                                else:
+                                    nums[1] = nums[1] - v3
+                                refresh_status(statl, cfg, nums)
+                        elif gi == 8:
+                            v4: f64 = eval_entry(window.widget_text(disp), cfg, nums, tk, tv, tt, ctx, ef)
+                            if ctx[1] == 1:
+                                window.widget_set_text(statl, "Error: " + err_msg(ctx[2]))
+                            else:
+                                nums[1] = v4
+                                refresh_status(statl, cfg, nums)
+                        elif gi == 28:
+                            # ± : negate a plain number, else wrap in -( ... )
+                            cur: str = text.trim(window.widget_text(disp))
+                            if is_plain_num(cur):
+                                v5: f64 = eval_entry(cur, cfg, nums, tk, tv, tt, ctx, ef)
+                                window.widget_set_text(disp, fmt_num(-v5))
+                                window.widget_focus(disp)
+                                cfg[3] = 1
+                            elif len(cur) > 0:
+                                window.widget_set_text(disp, "-(" + cur + ")")
+                                window.widget_focus(disp)
+                                cfg[3] = 0
+                        elif gi == 44:
+                            cur2: str = window.widget_text(disp)
+                            if len(cur2) > 0:
+                                window.widget_set_text(disp, substr(cur2, 0, len(cur2) - 1))
+                                window.widget_focus(disp)
+                                cfg[3] = 0
+                        elif gi == 45:
+                            window.widget_set_text(disp, "")
+                            window.widget_focus(disp)
+                            cfg[3] = 0
+                            window.widget_set_text(statl, "")
+                        elif gi == 46:
+                            window.widget_set_text(disp, "")
+                            window.widget_set_text(exprl, "")
+                            window.widget_set_text(statl, "")
+                            window.widget_focus(disp)
+                            cfg[3] = 0
+                        else:
+                            # text-inserting button: pick layer, derive operand
+                            layer: i64 = cfg[1]
+                            txt: str = ""
+                            if layer == 1:
+                                txt = ins2[gi]
+                            else:
+                                txt = ins1[gi]
+                            if len(txt) > 0:
+                                lastb: i64 = txt[len(txt) - 1]
+                                operand: i64 = 1
+                                if lastb == 33 or lastb == 41 or lastb == 37 or lastb == 94 or lastb == 44:
+                                    operand = 0
+                                ins_text(disp, cfg, txt, operand)
+                    else:
+                        # maybe a tape row
+                        ri: i64 = 0
+                        recalled: bool = false
+                        while ri < 13:
+                            if hbtn[ri] == w:
+                                idx2: i64 = hn[0] - 1 - ho[0] - ri
+                                if idx2 >= 0 and idx2 < hn[0]:
+                                    window.widget_set_text(disp, he[idx2])
+                                    window.widget_focus(disp)
+                                    cfg[3] = 0
+                                    window.widget_set_text(statl, "recalled")
+                                recalled = true
+                                ri = 13
+                            else:
+                                ri = ri + 1
+                window.widget_focus(disp)
+            elif kind == window.event_key_down():
+                key: i64 = window.event_key(events)
+                if key == window.vk_escape():
+                    window.widget_set_text(disp, "")
+                    window.widget_set_text(exprl, "")
+                    window.widget_set_text(statl, "")
+                    window.widget_focus(disp)
+                    cfg[3] = 0
+            kind = window.poll(win, events)
+        window.sleep_ms(16)
+    window.close_window(win)

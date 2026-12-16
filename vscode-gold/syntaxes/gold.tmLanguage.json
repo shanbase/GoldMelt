@@ -169,8 +169,16 @@
     "numbers": {
       "patterns": [
         {
+          "name": "constant.numeric.integer.gold",
+          "match": "\\b0[xX][0-9A-Fa-f][0-9A-Fa-f_]*\\b"
+        },
+        {
           "name": "constant.numeric.float.gold",
           "match": "\\b[0-9][0-9_]*(?:(?:\\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?|(?:[eE][+-]?[0-9][0-9_]*))\\b"
+        },
+        {
+          "name": "constant.numeric.float.gold",
+          "match": "\\.[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?\\b"
         },
         {
           "name": "constant.numeric.integer.gold",
@@ -180,7 +188,7 @@
     },
     "builtins": {
       "name": "support.function.builtin.gold",
-      "match": "\\b(print|assert|len|to_f64|to_i64)\\b(?=[ \\t]*\\()"
+      "match": "\\b(print|assert|len|to_f64|to_i64|arg_count|arg_at|exit)\\b(?=[ \\t]*\\()"
     },
     "function-call": {
       "name": "entity.name.function.gold",
@@ -188,7 +196,7 @@
     },
     "operators": {
       "name": "keyword.operator.gold",
-      "match": "->|\\.\\.|==|!=|<=|>=|[=+*/%<>-]"
+      "match": "->|\\.\\.\\.|\\.\\.=?|\\.\\.|<<|>>|==|!=|<=|>=|[=+*/%<>^&|~-]"
     },
     "punctuation": {
       "patterns": [

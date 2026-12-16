@@ -4,6 +4,9 @@ import math
 # Train a 2 -> 8 -> 1 MLP on XOR using the nn dense-layer API.
 # XOR is not linearly separable, so this only works if the hidden
 # tanh layer actually learns a non-linear boundary.
+# Data lives in flat [f64] rows (xs holds two numbers per sample,
+# ys one target each); whole-number counters drive the epochs.
+# Run it with: melt run examples/xor.gold
 def main():
     xs: [f64] = new_f64(8)
     ys: [f64] = new_f64(4)

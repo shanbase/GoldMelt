@@ -1,6 +1,6 @@
 [package]
 name = "time"
-version = "0.2.0"
+version = "0.3.0"
 
 # Monotonic clock. Implemented in Rust (src/lib.rs); `time` is the new name,
 # `gtime` remains as an alias with the same function set.
@@ -23,4 +23,26 @@ names = ["time"]
 name = "elapsed_since"
 params = ["f64"]
 returns = "f64"
+names = ["time"]
+
+[[native.function]]
+name = "sleep_ms"
+params = ["i64"]
+names = ["time"]
+
+[[native.function]]
+name = "wall_seconds"
+returns = "f64"
+names = ["time"]
+
+[[native.function]]
+name = "iso_date_from_unix"
+params = ["i64"]
+returns = "str"
+names = ["time"]
+
+[[native.function]]
+name = "iso_time_from_unix"
+params = ["i64"]
+returns = "str"
 names = ["time"]

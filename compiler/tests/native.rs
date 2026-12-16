@@ -347,10 +347,12 @@ fn rebuild_reuses_an_unchanged_native_package_library() {
     let examples = root.join("examples");
     let dir = temporary_dir();
     let compiler = env!("CARGO_BIN_EXE_melt");
-    // Building from examples/ puts artifacts in examples/.melt/build (no
-    // manifest is found above examples/), which no other test uses.
+    // Building from examples/ puts artifacts in
+    // examples/.melt/build/window_link/ (no manifest is found above
+    // examples/, so the source stem names the folder), which no other
+    // test uses.
     let library = examples
-        .join(".melt/build/native/window")
+        .join(".melt/build/window_link/native/window")
         .join(if cfg!(windows) {
             "window.lib"
         } else {
@@ -536,6 +538,33 @@ fn rejects_use_of_a_moved_value() {
 }
 
 #[test]
+fn memory_safety_example_rejects_use_after_move() {
+    let root = workspace();
+    let result = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .current_dir(&root)
+        .args([
+            "check",
+            root.join("examples/memorysafety/use_after_move.gold")
+                .to_str()
+                .unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostic.contains("use of moved value"), "{diagnostic}");
+    assert!(diagnostic.contains("E0230"), "{diagnostic}");
+}
+
+#[test]
+fn memory_safety_example_compiles_and_runs_safe_ownership() {
+    compile_and_run(
+        "examples/memorysafety/safe_ownership.gold",
+        "gold\ngold\ngold!\n",
+    );
+}
+
+#[test]
 fn rejects_break_outside_a_loop() {
     let dir = temporary_dir();
     let source = dir.join("broken.gold");
@@ -672,7 +701,7 @@ fn init_creates_melt_toml_no_arg_build_and_clean() {
     let stderr = String::from_utf8_lossy(&build.stderr).into_owned();
     assert!(stderr.contains("[melt] done in"), "{stderr}");
     let artifact = dir
-        .join(".melt/build")
+        .join(".melt/build/hello-app-0.1.0")
         .join(if cfg!(windows) { "main.exe" } else { "main" });
     assert!(
         artifact.is_file(),
@@ -868,13 +897,49 @@ fn melt_build_uses_melt_build_dir_and_clean_preserves_other_state() {
         String::from_utf8_lossy(&build.stderr)
     );
     let exe_name = if cfg!(windows) { "main.exe" } else { "main" };
-    let built = dir.join(".melt/build").join(exe_name);
+    let project = dir
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_ascii_lowercase()
+        .replace(' ', "-");
+    let v1_dir = dir.join(".melt/build").join(format!("{project}-0.1.0"));
+    let built = v1_dir.join(exe_name);
     assert!(
         built.exists(),
         "expected build artifact at {}",
         built.display()
     );
-    assert!(dir.join(".melt/build/main.ll").exists());
+    assert!(v1_dir.join("main.ll").exists());
+
+    // Bumping the manifest version builds into a new folder and leaves the
+    // previous version's artifacts in place.
+    let manifest_path = dir.join("melt.toml");
+    let manifest = fs::read_to_string(&manifest_path).unwrap();
+    fs::write(&manifest_path, manifest.replace("0.1.0", "0.2.0")).unwrap();
+    let build2 = Command::new(compiler)
+        .current_dir(&dir)
+        .arg("build")
+        .output()
+        .unwrap();
+    assert!(
+        build2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build2.stderr)
+    );
+    let v2_dir = dir.join(".melt/build").join(format!("{project}-0.2.0"));
+    assert!(
+        v2_dir.join(exe_name).exists(),
+        "expected build artifact at {}",
+        v2_dir.join(exe_name).display()
+    );
+    assert!(v2_dir.join("main.ll").exists());
+    assert!(
+        built.exists(),
+        "previous version artifact should remain at {}",
+        built.display()
+    );
 
     fs::write(dir.join(".melt/state.txt"), "keep me").unwrap();
     let clean = Command::new(compiler)
@@ -893,5 +958,196 @@ fn melt_build_uses_melt_build_dir_and_clean_preserves_other_state() {
         "keep me"
     );
 
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn melt_run_resolves_local_source_paths() {
+    let dir = temporary_dir();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+    fs::create_dir_all(dir.join("BenchTest/gold")).unwrap();
+    fs::write(
+        dir.join("BenchTest/gold/probe.gold"),
+        "fn main():\n    print(\"found probe\")\n",
+    )
+    .unwrap();
+
+    let run = Command::new(compiler)
+        .current_dir(&dir)
+        .args(["run", "BenchTest/probe.gold"])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "found probe\n");
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(
+        stderr.contains("[melt] found") && stderr.contains("probe.gold"),
+        "{stderr}"
+    );
+
+    fs::create_dir_all(dir.join("examples")).unwrap();
+    fs::write(
+        dir.join("examples/hello2.gold"),
+        "fn main():\n    print(\"hi\")\n",
+    )
+    .unwrap();
+    let run = Command::new(compiler)
+        .current_dir(&dir)
+        .args(["run", "hello2"])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "hi\n");
+
+    let missing = Command::new(compiler)
+        .current_dir(&dir)
+        .args(["run", "nope.gold"])
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let diagnostic = String::from_utf8(missing.stderr).unwrap();
+    assert!(diagnostic.contains("nope.gold"), "{diagnostic}");
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn str_array_index_assign_reads_rhs_before_dropping_old_element() {
+    let dir = temporary_dir();
+    let source = dir.join("main.gold");
+    fs::write(
+        &source,
+        "fn main():\n    vals: [str] = [\"gold\", \"melt\"]\n    vals[0] = vals[0]\n    print(vals[0])\n    vals[0] += \"!\"\n    print(vals[0])\n    vals[1] = vals[0]\n    print(vals[1])\n    orig: [str] = [\"x\"]\n    copied: [str] = clone(orig)\n    piece: str = copied[0] + \"y\"\n    copied[0] = piece\n    print(orig[0])\n    print(copied[0])\n",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .current_dir(&dir)
+        .args(["run", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "gold\ngold!\ngold!\nx\nxy\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn chr_and_to_i64_are_total_functions() {
+    let dir = temporary_dir();
+    let source = dir.join("main.gold");
+    fs::write(
+        &source,
+        "fn main():\n    print(len(chr(55296)), len(chr(0 - 1)), len(chr(99999999)))\n    print(chr(65))\n    print(to_i64(1e30), to_i64(0.0 - 1e30), to_i64(0.0 / 0.0))\n    print(to_i64(2.9), to_i64(0.0 - 2.9))\n",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .current_dir(&dir)
+        .args(["run", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(
+        stdout,
+        "3 3 3\nA\n9223372036854775807 -9223372036854775808 0\n2 -2\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn print_rejects_array_and_unit_at_check_time() {
+    let dir = temporary_dir();
+    let compiler = env!("CARGO_BIN_EXE_melt");
+
+    let array_source = dir.join("array.gold");
+    fs::write(&array_source, "fn main():\n    print([1, 2])\n").unwrap();
+    let result = Command::new(compiler)
+        .args(["check", array_source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostic.contains("E0308"), "{diagnostic}");
+    assert!(diagnostic.contains("cannot print an array"), "{diagnostic}");
+
+    let unit_source = dir.join("unit.gold");
+    fs::write(
+        &unit_source,
+        "fn nothing():\n    x2: i64 = 1\n\nfn main():\n    print(nothing())\n",
+    )
+    .unwrap();
+    let result = Command::new(compiler)
+        .args(["check", unit_source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(diagnostic.contains("E0301"), "{diagnostic}");
+    assert!(diagnostic.contains("cannot print a unit"), "{diagnostic}");
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn friendly_aliases_multiarg_print_and_inclusive_range() {
+    let dir = temporary_dir();
+    let source = dir.join("friendly.gold");
+    fs::write(
+        &source,
+        "def add(a: int, b: int) -> int:\n    return a + b\n\ndef main():\n    total: int = 0\n    for i in 1..=4:\n        total += add(i, 3)\n    print(\"sum\", total, 2.5)\n    ratio: float = 0.5\n    label: string = \"ok\"\n    print(label, ratio, true)\n    print(total)\n",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args(["run", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "sum 22 2.5\nok 0.5 1\n22\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn array_type_aliases_string_and_int() {
+    let dir = temporary_dir();
+    let source = dir.join("aliases.gold");
+    fs::write(
+        &source,
+        "def main():\n    names: [string] = [\"ada\", \"grace\"]\n    scores: [int] = [40, 2]\n    print(names[1], scores[0] + scores[1], len(names))\n",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_melt"))
+        .args(["run", source.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(stdout, "grace 42 2\n");
     fs::remove_dir_all(dir).unwrap();
 }

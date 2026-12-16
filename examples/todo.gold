@@ -8,10 +8,12 @@ import text
 # working list uses a capacity buffer plus a count, and saving copies
 # out an exact-size array first. Typing quit (or reaching end of input)
 # exits; empty input never adds a blank item.
+# Run it from a scratch folder (not examples/, so no todo.txt is
+# left in the repo): melt run /path/to/examples/todo.gold
 
 def save_todo(items: [str], count: i64):
-    saved: [str] = new_str(count)
-    index: i64 = 0
+    let saved = new_str(count)
+    let index = 0
     while index < count:
         saved[index] = clone(items[index])
         index = index + 1
@@ -21,25 +23,25 @@ def save_todo(items: [str], count: i64):
         term.say("Warning: could not save todo.txt.")
 
 def main():
-    capacity: i64 = 1024
-    items: [str] = new_str(capacity)
-    loaded: [str] = file.read_lines("todo.txt")
-    count: i64 = len(loaded)
+    let capacity = 1024
+    let items = new_str(capacity)
+    let loaded = file.read_lines("todo.txt")
+    let count = len(loaded)
     if count > capacity:
         count = capacity
-    load_index: i64 = 0
+    let load_index = 0
     while load_index < count:
         items[load_index] = clone(loaded[load_index])
         load_index = load_index + 1
     term.say("Todo list - commands: add, list, done, quit")
     while true:
         term.say("Command:")
-        raw_command: str = input()
+        let raw_command = input()
         if len(raw_command) == 0:
             term.say("End of input - quitting.")
             save_todo(items, count)
             return
-        command: str = text.lower(text.trim(raw_command))
+        let command = text.lower(text.trim(raw_command))
         if command == "quit" or command == "q":
             term.say("Goodbye!")
             return
@@ -47,19 +49,19 @@ def main():
             if count == 0:
                 term.say("The list is empty.")
             else:
-                list_index: i64 = 0
+                let list_index = 0
                 while list_index < count:
                     term.say(to_str(list_index + 1) + ". " + items[list_index])
                     list_index = list_index + 1
         elif command == "add":
             term.say("Item text:")
-            item_text: str = input()
+            let item_text = input()
             if len(item_text) == 0:
                 term.say("Empty item - cancelled.")
             elif count >= capacity:
                 term.say("The list is full.")
             else:
-                trimmed_item: str = text.trim(item_text)
+                let trimmed_item = text.trim(item_text)
                 if len(trimmed_item) == 0:
                     term.say("Empty item - cancelled.")
                 else:
@@ -69,15 +71,15 @@ def main():
                     save_todo(items, count)
         elif command == "done":
             term.say("Item number to remove:")
-            raw_number: str = input()
+            let raw_number = input()
             if len(raw_number) == 0:
                 term.say("Cancelled.")
             else:
-                number_text: str = text.trim(raw_number)
-                number: i64 = text.to_int(number_text)
+                let number_text = text.trim(raw_number)
+                let number = text.to_int(number_text)
                 if number >= 1 and number <= count:
-                    remove_at: i64 = number - 1
-                    shift: i64 = remove_at
+                    let remove_at = number - 1
+                    let shift = remove_at
                     while shift < count - 1:
                         items[shift] = clone(items[shift + 1])
                         shift = shift + 1

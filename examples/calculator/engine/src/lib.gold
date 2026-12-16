@@ -1,0 +1,645 @@
+import text
+
+# Gold calculator expression engine — tokenizer + recursive-descent parser
+# + function evaluator + number formatting. Extracted from examples/calculator.gold.
+# Public API: eval_entry, fmt_num, err_msg, is_plain_num.
+
+# ---------------------------------------------------------------------------
+# Token kinds produced by the tokenizer
+#   0 = number   1 = name     2 = '+'       3 = '-'
+#   4 = '*'      5 = '/'      6 = '^'       7 = '('
+#   8 = ')'      9 = ','     10 = '%'      11 = '!'
+# ---------------------------------------------------------------------------
+
+# --- character classes ------------------------------------------------------
+
+def is_space_b(b: i64) -> bool:
+    return b == 32 or b == 9 or b == 10 or b == 13
+
+def is_digit_b(b: i64) -> bool:
+    return b >= 48 and b <= 57
+
+def is_name_start_b(b: i64) -> bool:
+    return (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or b == 95
+
+def is_name_char_b(b: i64) -> bool:
+    if is_name_start_b(b):
+        return true
+    return is_digit_b(b)
+
+# --- tokenizer ---------------------------------------------------------------
+# Fills tk (kinds), tv (number values), tt (names). Returns token count.
+# ef[0] is set to 1 on a bad character. Capacity is the array length.
+
+def tokenize(expr: str, tk: [i64], tv: [f64], tt: [str], ef: [i64]) -> i64:
+    n: i64 = 0
+    i: i64 = 0
+    len_e: i64 = len(expr)
+    while i < len_e:
+        b: i64 = expr[i]
+        if is_space_b(b):
+            i = i + 1
+        elif is_digit_b(b) or (b == 46 and i + 1 < len_e and is_digit_b(expr[i + 1])):
+            # number: digits, optional fraction, optional exponent
+            ival: f64 = 0.0
+            while i < len_e and is_digit_b(expr[i]):
+                ival = ival * 10.0 + to_f64(expr[i] - 48)
+                i = i + 1
+            fval: f64 = 0.0
+            fscale: f64 = 1.0
+            if i < len_e and expr[i] == 46:
+                i = i + 1
+                while i < len_e and is_digit_b(expr[i]):
+                    fscale = fscale * 10.0
+                    fval = fval * 10.0 + to_f64(expr[i] - 48)
+                    i = i + 1
+            val: f64 = ival + fval / fscale
+            # exponent: e/E followed by digits or a signed digit run
+            if i < len_e and (expr[i] == 101 or expr[i] == 69):
+                j: i64 = i + 1
+                esign: i64 = 1
+                if j < len_e and (expr[j] == 43 or expr[j] == 45):
+                    if expr[j] == 45:
+                        esign = -1
+                    j = j + 1
+                if j < len_e and is_digit_b(expr[j]):
+                    eval_: i64 = 0
+                    while j < len_e and is_digit_b(expr[j]):
+                        eval_ = eval_ * 10 + (expr[j] - 48)
+                        j = j + 1
+                    val = val * pow(10.0, to_f64(esign * eval_))
+                    i = j
+            if n < 400:
+                tk[n] = 0
+                tv[n] = val
+                n = n + 1
+            else:
+                ef[0] = 1
+                return n
+        elif is_name_start_b(b):
+            m: i64 = i
+            while m < len_e and is_name_char_b(expr[m]):
+                m = m + 1
+            nm: str = text.lower(substr(expr, i, m - i))
+            if n < 400:
+                tk[n] = 1
+                tt[n] = nm
+                n = n + 1
+            else:
+                ef[0] = 1
+                return n
+            i = m
+        elif b == 43:
+            if n < 400:
+                tk[n] = 2
+            n = n + 1
+            i = i + 1
+        elif b == 45:
+            if n < 400:
+                tk[n] = 3
+            n = n + 1
+            i = i + 1
+        elif b == 42:
+            if n < 400:
+                tk[n] = 4
+            n = n + 1
+            i = i + 1
+        elif b == 47:
+            if n < 400:
+                tk[n] = 5
+            n = n + 1
+            i = i + 1
+        elif b == 94:
+            if n < 400:
+                tk[n] = 6
+            n = n + 1
+            i = i + 1
+        elif b == 40:
+            if n < 400:
+                tk[n] = 7
+            n = n + 1
+            i = i + 1
+        elif b == 41:
+            if n < 400:
+                tk[n] = 8
+            n = n + 1
+            i = i + 1
+        elif b == 44:
+            if n < 400:
+                tk[n] = 9
+            n = n + 1
+            i = i + 1
+        elif b == 37:
+            if n < 400:
+                tk[n] = 10
+            n = n + 1
+            i = i + 1
+        elif b == 33:
+            if n < 400:
+                tk[n] = 11
+            n = n + 1
+            i = i + 1
+        else:
+            ef[0] = 1
+            return n
+    return n
+
+# --- parser ------------------------------------------------------------------
+# ctx[0] = token position, ctx[1] = error flag, ctx[2] = error code.
+# Error codes: 1 unexpected token, 2 expected ')', 3 unknown name,
+# 4 bad argument count, 5 domain error, 6 empty/bad input.
+
+def pk(tk: [i64], n: i64, ctx: [i64]) -> i64:
+    if ctx[0] >= n:
+        return -1
+    return tk[ctx[0]]
+
+def perr(ctx: [i64], code: i64) -> i64:
+    ctx[1] = 1
+    ctx[2] = code
+    return 0
+
+def parse_expr(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    left: f64 = parse_term(tk, tv, tt, n, ctx, cfg, nums)
+    right: f64 = 0.0
+    while ctx[1] == 0:
+        k: i64 = pk(tk, n, ctx)
+        if k == 2:
+            ctx[0] = ctx[0] + 1
+            right = parse_term(tk, tv, tt, n, ctx, cfg, nums)
+            left = left + right
+        elif k == 3:
+            ctx[0] = ctx[0] + 1
+            right = parse_term(tk, tv, tt, n, ctx, cfg, nums)
+            left = left - right
+        else:
+            break
+    return left
+
+def parse_term(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    left: f64 = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+    right: f64 = 0.0
+    while ctx[1] == 0:
+        k: i64 = pk(tk, n, ctx)
+        if k == 4:
+            ctx[0] = ctx[0] + 1
+            right = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+            left = left * right
+        elif k == 5:
+            ctx[0] = ctx[0] + 1
+            right = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+            left = left / right
+        elif k == 0 or k == 1 or k == 7:
+            # implicit multiplication: 2pi, 3(4), )(, 2sin(0)
+            right = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+            left = left * right
+        else:
+            break
+    return left
+
+def parse_unary(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    k: i64 = pk(tk, n, ctx)
+    if k == 3:
+        ctx[0] = ctx[0] + 1
+        return -parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+    if k == 2:
+        ctx[0] = ctx[0] + 1
+        return parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+    return parse_power(tk, tv, tt, n, ctx, cfg, nums)
+
+def parse_power(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    base: f64 = parse_postfix(tk, tv, tt, n, ctx, cfg, nums)
+    if ctx[1] == 0 and pk(tk, n, ctx) == 6:
+        ctx[0] = ctx[0] + 1
+        ex: f64 = parse_unary(tk, tv, tt, n, ctx, cfg, nums)
+        if ctx[1] == 0:
+            r: f64 = pow(base, ex)
+            if r != r:
+                perr(ctx, 5)
+                return 0.0
+            return r
+    return base
+
+def parse_postfix(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    v: f64 = parse_atom(tk, tv, tt, n, ctx, cfg, nums)
+    while ctx[1] == 0:
+        k: i64 = pk(tk, n, ctx)
+        if k == 10:
+            ctx[0] = ctx[0] + 1
+            v = v / 100.0
+        elif k == 11:
+            ctx[0] = ctx[0] + 1
+            f: f64 = factorial(v)
+            if f < 0.0:
+                perr(ctx, 5)
+                return 0.0
+            v = f
+        else:
+            break
+    return v
+
+def parse_atom(tk: [i64], tv: [f64], tt: [str], n: i64, ctx: [i64], cfg: [i64], nums: [f64]) -> f64:
+    k: i64 = pk(tk, n, ctx)
+    if k == 0:
+        v: f64 = tv[ctx[0]]
+        ctx[0] = ctx[0] + 1
+        return v
+    if k == 7:
+        ctx[0] = ctx[0] + 1
+        pv: f64 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+        if ctx[1] == 1:
+            return 0.0
+        if pk(tk, n, ctx) != 8:
+            perr(ctx, 2)
+            return 0.0
+        ctx[0] = ctx[0] + 1
+        return pv
+    if k == 1:
+        nm: str = tt[ctx[0]]
+        ctx[0] = ctx[0] + 1
+        if nm == "pi":
+            return 3.141592653589793
+        if nm == "e":
+            return 2.718281828459045
+        if nm == "tau":
+            return 6.283185307179586
+        if nm == "phi":
+            return 1.618033988749895
+        if nm == "ans":
+            return nums[0]
+        if pk(tk, n, ctx) == 7:
+            # function call: name '(' args ')'
+            ctx[0] = ctx[0] + 1
+            a1: f64 = 0.0
+            a2: f64 = 0.0
+            a3: f64 = 0.0
+            a4: f64 = 0.0
+            cnt: i64 = 0
+            if pk(tk, n, ctx) != 8:
+                a1 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                cnt = 1
+                while ctx[1] == 0 and pk(tk, n, ctx) == 9:
+                    ctx[0] = ctx[0] + 1
+                    if cnt == 1:
+                        a2 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                    elif cnt == 2:
+                        a3 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                    elif cnt == 3:
+                        a4 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+                    else:
+                        perr(ctx, 4)
+                        return 0.0
+                    cnt = cnt + 1
+                if ctx[1] == 1:
+                    return 0.0
+            if pk(tk, n, ctx) != 8:
+                perr(ctx, 2)
+                return 0.0
+            ctx[0] = ctx[0] + 1
+            return eval_func(nm, a1, a2, a3, a4, cnt, cfg, nums, ctx)
+        if nm == "rand":
+            return eval_func(nm, 0.0, 0.0, 0.0, 0.0, 0, cfg, nums, ctx)
+        perr(ctx, 3)
+        return 0.0
+    perr(ctx, 1)
+    return 0.0
+
+# --- evaluation --------------------------------------------------------------
+# Entry point for the GUI: tokenize + parse + check full consumption.
+
+def eval_entry(expr: str, cfg: [i64], nums: [f64], tk: [i64], tv: [f64], tt: [str], ctx: [i64], ef: [i64]) -> f64:
+    ctx[0] = 0
+    ctx[1] = 0
+    ctx[2] = 0
+    ef[0] = 0
+    n: i64 = tokenize(expr, tk, tv, tt, ef)
+    if ef[0] == 1 or n == 0:
+        ctx[1] = 1
+        ctx[2] = 6
+        return 0.0
+    v: f64 = parse_expr(tk, tv, tt, n, ctx, cfg, nums)
+    if ctx[1] == 1:
+        return 0.0
+    if ctx[0] != n:
+        ctx[1] = 1
+        ctx[2] = 1
+        return 0.0
+    return v
+
+def err_msg(code: i64) -> str:
+    if code == 1:
+        return "unexpected token"
+    if code == 2:
+        return "expected )"
+    if code == 3:
+        return "unknown name"
+    if code == 4:
+        return "bad argument count"
+    if code == 5:
+        return "domain error"
+    return "bad expression"
+
+def factorial(v: f64) -> f64:
+    if v < 0.0 or v != floor(v) or v > 170.0:
+        return -1.0
+    r: f64 = 1.0
+    i: f64 = 1.0
+    while i <= v:
+        r = r * i
+        i = i + 1.0
+    return r
+
+def to_rad(x: f64, deg: bool) -> f64:
+    if deg:
+        return x * 3.141592653589793 / 180.0
+    return x
+
+def from_rad(x: f64, deg: bool) -> f64:
+    if deg:
+        return x * 180.0 / 3.141592653589793
+    return x
+
+# Named functions callable from expressions. cnt = argument count.
+def eval_func(nm: str, a1: f64, a2: f64, a3: f64, a4: f64, cnt: i64, cfg: [i64], nums: [f64], ctx: [i64]) -> f64:
+    deg: bool = cfg[0] == 0
+    if nm == "rand":
+        if cnt == 0:
+            return rand_f64()
+        if cnt == 1:
+            return rand_f64() * a1
+        perr(ctx, 4)
+        return 0.0
+    if nm == "sin":
+        if cnt == 1:
+            return sin(to_rad(a1, deg))
+    if nm == "cos":
+        if cnt == 1:
+            return cos(to_rad(a1, deg))
+    if nm == "tan":
+        if cnt == 1:
+            return tan(to_rad(a1, deg))
+    if nm == "asin":
+        if cnt == 1:
+            if a1 < -1.0 or a1 > 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return from_rad(asin(a1), deg)
+    if nm == "acos":
+        if cnt == 1:
+            if a1 < -1.0 or a1 > 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return from_rad(acos(a1), deg)
+    if nm == "atan":
+        if cnt == 1:
+            return from_rad(atan(a1), deg)
+    if nm == "atan2":
+        if cnt == 2:
+            return from_rad(atan2(a1, a2), deg)
+    if nm == "sinh":
+        if cnt == 1:
+            return (exp(a1) - exp(-a1)) / 2.0
+    if nm == "cosh":
+        if cnt == 1:
+            return (exp(a1) + exp(-a1)) / 2.0
+    if nm == "tanh":
+        if cnt == 1:
+            return tanh(a1)
+    if nm == "asinh":
+        if cnt == 1:
+            return ln(a1 + sqrt(a1 * a1 + 1.0))
+    if nm == "acosh":
+        if cnt == 1:
+            if a1 < 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return ln(a1 + sqrt(a1 * a1 - 1.0))
+    if nm == "atanh":
+        if cnt == 1:
+            if a1 <= -1.0 or a1 >= 1.0:
+                perr(ctx, 5)
+                return 0.0
+            return 0.5 * ln((1.0 + a1) / (1.0 - a1))
+    if nm == "sqrt":
+        if cnt == 1:
+            if a1 < 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return sqrt(a1)
+    if nm == "cbrt":
+        if cnt == 1:
+            if a1 < 0.0:
+                return -pow(-a1, 0.3333333333333333)
+            return pow(a1, 0.3333333333333333)
+    if nm == "exp":
+        if cnt == 1:
+            return exp(a1)
+    if nm == "exp10":
+        if cnt == 1:
+            return pow(10.0, a1)
+    if nm == "ln":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return ln(a1)
+    if nm == "log":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return log10(a1)
+    if nm == "log2":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return log2(a1)
+    if nm == "log10":
+        if cnt == 1:
+            if a1 <= 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return log10(a1)
+    if nm == "abs":
+        if cnt == 1:
+            return abs(a1)
+    if nm == "sgn":
+        if cnt == 1:
+            if a1 > 0.0:
+                return 1.0
+            if a1 < 0.0:
+                return -1.0
+            return 0.0
+    if nm == "floor":
+        if cnt == 1:
+            return floor(a1)
+    if nm == "ceil":
+        if cnt == 1:
+            return ceil(a1)
+    if nm == "round":
+        if cnt == 1:
+            return round(a1)
+    if nm == "trunc":
+        if cnt == 1:
+            return trunc(a1)
+    if nm == "frac":
+        if cnt == 1:
+            return a1 - floor(a1)
+    if nm == "int":
+        if cnt == 1:
+            return trunc(a1)
+    if nm == "pow":
+        if cnt == 2:
+            r: f64 = pow(a1, a2)
+            if r != r:
+                perr(ctx, 5)
+                return 0.0
+            return r
+    if nm == "min":
+        if cnt == 2:
+            if a1 < a2:
+                return a1
+            return a2
+    if nm == "max":
+        if cnt == 2:
+            if a1 > a2:
+                return a1
+            return a2
+    if nm == "mod":
+        if cnt == 2:
+            return fmod(a1, a2)
+    if nm == "gcd":
+        if cnt == 2:
+            x: i64 = to_i64(abs(a1))
+            y: i64 = to_i64(abs(a2))
+            while y != 0:
+                t: i64 = x % y
+                x = y
+                y = t
+            return to_f64(x)
+    if nm == "inv":
+        if cnt == 1:
+            return 1.0 / a1
+    if nm == "fact":
+        if cnt == 1:
+            f: f64 = factorial(a1)
+            if f < 0.0:
+                perr(ctx, 5)
+                return 0.0
+            return f
+    perr(ctx, 3)
+    return 0.0
+
+# --- number formatting -------------------------------------------------------
+# fmt_num produces a compact decimal string: integers print plainly,
+# fractions get up to ~12 significant digits, extremes use e-notation.
+
+def fmt_fixed(m: f64, dec: i64) -> str:
+    # m >= 0, formats with exactly `dec` fractional digits then trims zeros
+    ip: f64 = floor(m)
+    s: str = to_str(to_i64(ip))
+    if dec > 0:
+        fp: f64 = m - ip
+        frac: str = ""
+        i: i64 = 0
+        while i < dec:
+            fp = fp * 10.0
+            d: i64 = to_i64(floor(fp))
+            if d > 9:
+                d = 9
+            frac = frac + chr(48 + d)
+            fp = fp - floor(fp)
+            i = i + 1
+        while len(frac) > 0 and frac[len(frac) - 1] == 48:
+            frac = substr(frac, 0, len(frac) - 1)
+        if len(frac) > 0:
+            s = s + "." + frac
+    return s
+
+def fmt_sci(av: f64) -> str:
+    # av > 0, very large or very small: d.ddde<exp>
+    e: i64 = 0
+    t: f64 = av
+    while t >= 10.0:
+        t = t / 10.0
+        e = e + 1
+    while t < 1.0:
+        t = t * 10.0
+        e = e - 1
+    mant: f64 = av / pow(10.0, to_f64(e))
+    mr: f64 = floor(mant * 100000000000.0 + 0.5) / 100000000000.0
+    if mr >= 10.0:
+        mr = mr / 10.0
+        e = e + 1
+    return fmt_fixed(mr, 11) + "e" + to_str(e)
+
+def fmt_pos(av: f64) -> str:
+    # av > 0
+    intpart: f64 = floor(av)
+    int_digits: i64 = 0
+    t: f64 = intpart
+    while t >= 1.0:
+        t = t / 10.0
+        int_digits = int_digits + 1
+    if av >= 1000000000000.0 or av < 0.000000001:
+        return fmt_sci(av)
+    dec: i64 = 12 - int_digits
+    if dec < 0:
+        dec = 0
+    if dec > 12:
+        dec = 12
+    scale: f64 = pow(10.0, to_f64(dec))
+    r: f64 = floor(av * scale + 0.5) / scale
+    return fmt_fixed(r, dec)
+
+def fmt_num(v: f64) -> str:
+    if v != v:
+        return "nan"
+    if v > 1e308:
+        return "inf"
+    if v < -1e308:
+        return "-inf"
+    av: f64 = abs(v)
+    if av == 0.0:
+        return "0"
+    if v == floor(v) and av < 9000000000000000.0:
+        return to_str(to_i64(v))
+    if v < 0.0:
+        return "-" + fmt_pos(av)
+    return fmt_pos(av)
+
+# True when s is a plain numeric literal (optional sign, digits, one dot,
+# optional exponent) — used by the ± button to decide negate vs wrap.
+def is_plain_num(s: str) -> bool:
+    n: i64 = len(s)
+    if n == 0:
+        return false
+    i: i64 = 0
+    if s[0] == 45:
+        i = 1
+    digits: i64 = 0
+    dots: i64 = 0
+    while i < n:
+        b: i64 = s[i]
+        if is_digit_b(b):
+            digits = digits + 1
+            i = i + 1
+        elif b == 46:
+            dots = dots + 1
+            if dots > 1:
+                return false
+            i = i + 1
+        elif b == 101 or b == 69:
+            # exponent: must be followed by optional sign + digits
+            j: i64 = i + 1
+            if j < n and (s[j] == 43 or s[j] == 45):
+                j = j + 1
+            if j >= n or not is_digit_b(s[j]):
+                return false
+            while j < n and is_digit_b(s[j]):
+                j = j + 1
+            i = j
+        else:
+            return false
+    return digits > 0

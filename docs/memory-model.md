@@ -90,10 +90,11 @@ are null-initialized and nulled on move, so dropping all of them is always
 safe. Managed parameters are never dropped by the callee — the caller owns
 them.
 
-Known sharp edge: in `[str]` index assignment the old element is dropped
-before the right-hand side is evaluated, so `a[i] = a[i]` or `a[i] += e`
-on a `[str]` would read freed memory. Read the element into a local (or
-`clone` it) first, then assign.
+Index assignment evaluates the right-hand side before dropping the old
+`[str]` element, so `a[i] = a[i]` and `a[i] += e` are safe: the RHS read
+clones the element, then the old value is dropped and the new one stored.
+(Compound assignment still evaluates the array and index expressions
+twice, as documented in the language reference.)
 
 ## Guarantees and limits
 

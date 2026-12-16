@@ -5,6 +5,8 @@ import time
 # head first) and `meta` packs game state:
 #   0 length, 1 food cell, 2 dir_x, 3 dir_y, 4 pending_x, 5 pending_y,
 #   6 score, 7 dead flag. Cell id = y * cols + x.
+# Run it with: melt run examples/snake.gold - Arrows or WASD move,
+# Esc quits during play, and after game over R or Enter restarts.
 
 def random_food(body: [i64], meta: [i64], cols: i64, rows: i64) -> i64:
     total: i64 = cols * rows

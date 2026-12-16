@@ -6,27 +6,29 @@ import time
 # Number guessing game: the computer picks a secret number from 1 to
 # 100 and you guess until you find it. input() returns "" at end of
 # file, which quits the game cleanly - so piping guesses in also works.
+# Run it with: melt run examples/guess_number.gold - type guesses
+# followed by Enter, or type quit to give up.
 
 def main():
     math.seed(to_i64(time.now_seconds() * 1000.0))
-    target: i64 = math.below(100) + 1
+    let target = math.below(100) + 1  # the secret whole number, 1 to 100
     term.say("I am thinking of a number between 1 and 100.")
     term.say("Type a guess, or type quit to stop.")
-    guesses: i64 = 0
+    let guesses = 0
     while true:
         term.say("Your guess:")
-        answer: str = input()
+        let answer = input()
         if len(answer) == 0:
             term.say("No more input - goodbye!")
             return
-        trimmed: str = text.trim(answer)
+        let trimmed = text.trim(answer)
         if trimmed == "quit" or trimmed == "q":
-            give_suffix: str = "es"
+            let give_suffix = "es"
             if guesses == 1:
                 give_suffix = ""
             term.say("You give up after " + to_str(guesses) + " guess" + give_suffix + ". The number was " + to_str(target) + ".")
             return
-        guess: i64 = text.to_int(trimmed)
+        let guess = text.to_int(trimmed)
         if guess < 1 or guess > 100:
             term.say("Please enter a whole number from 1 to 100.")
         elif guess < target:
@@ -37,7 +39,7 @@ def main():
             term.say("Too high - try a lower number.")
         else:
             guesses = guesses + 1
-            win_suffix: str = "es"
+            let win_suffix = "es"
             if guesses == 1:
                 win_suffix = ""
             term.say("Correct! You got it in " + to_str(guesses) + " guess" + win_suffix + ".")

@@ -1,2 +1,4 @@
+# The smallest Gold program: print one line of text, then stop.
+# Run it with: melt run examples/hello.gold
 def main():
     print("Welcome to Gold 🌟")

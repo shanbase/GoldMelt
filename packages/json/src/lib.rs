@@ -682,3 +682,33 @@ pub extern "C" fn json__object_text(keys_p: *mut u8, values_p: *mut u8) -> *mut 
     let out = serialize(&Value::Obj(pairs), false);
     unsafe { ret(&out) }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn json__count_keys(text_p: *const c_char, path_p: *const c_char) -> i64 {
+    let (text, path) = (unsafe { arg(text_p) }, unsafe { arg(path_p) });
+    match parse(&text).ok().and_then(|v| lookup(&v, &path).cloned()) {
+        Some(Value::Obj(pairs)) => pairs.len() as i64,
+        _ => -1,
+    }
+}
+
+/// Merge two JSON object texts into one compact object text; keys in the
+/// second object win. "" if either input is invalid or not an object.
+#[unsafe(no_mangle)]
+pub extern "C" fn json__merge_objects(a_p: *const c_char, b_p: *const c_char) -> *mut c_char {
+    let (a_text, b_text) = (unsafe { arg(a_p) }, unsafe { arg(b_p) });
+    let out = match (parse(&a_text), parse(&b_text)) {
+        (Ok(Value::Obj(mut pairs)), Ok(Value::Obj(other))) => {
+            for (key, value) in other {
+                if let Some(slot) = pairs.iter_mut().find(|(k, _)| *k == key) {
+                    slot.1 = value;
+                } else {
+                    pairs.push((key, value));
+                }
+            }
+            serialize(&Value::Obj(pairs), false)
+        }
+        _ => String::new(),
+    };
+    unsafe { ret(&out) }
+}

@@ -1,6 +1,7 @@
 import text
 
 # Word frequency report: split a paragraph into words, count how often
+# Run it with: melt run examples/wordfreq.gold.
 # each distinct word appears using two parallel arrays (words and
 # counts), then sort by count, highest first, with a simple selection
 # sort. Ties keep first-appearance order, so the output is stable.

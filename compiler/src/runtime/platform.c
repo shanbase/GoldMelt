@@ -111,12 +111,29 @@ int64_t __gold_append_file(const char *path, const char *content) {
     return ok ? 1 : 0;
 }
 
+/* Saturating float-to-int conversion backing to_i64: float-to-int casts
+ * are undefined/poison out of range in C and LLVM (fptosi), so NaN maps
+ * to 0 and out-of-range values clamp to the i64 bounds. In-range values
+ * truncate toward zero exactly as fptosi did. */
+int64_t __gold_f64_to_i64(double value) {
+    if (value != value) return 0;
+    if (value >= 9223372036854775808.0) return INT64_MAX;
+    if (value <= -9223372036854775808.0) return INT64_MIN;
+    return (int64_t)value;
+}
+
 /* Convert a Unicode code point to a UTF-8 encoded managed string.
  * Negative values produce the replacement character. */
 void *__gold_chr(int64_t code) {
     char *text = (char *)__gold_str_alloc(5);
     uint32_t c = code < 0 ? 0xFFFDu : (uint32_t)code;
     if (c > 0x10FFFFu) {
+        c = 0xFFFDu;
+    }
+    if (c >= 0xD800u && c <= 0xDFFFu) {
+        /* Surrogate code points are not valid Unicode scalar values and
+         * must not be encoded as UTF-8 (Gold strings are assumed valid
+         * UTF-8 by native packages). */
         c = 0xFFFDu;
     }
     if (c < 0x80) {
@@ -270,6 +287,25 @@ void *__gold_read_f64s(const char *path) {
 
 /* Read one line from stdin, stripping the trailing newline. Returns an
  * empty string on EOF so callers can exit their input loop. */
+int __gold_argc = 0;
+char **__gold_argv = 0;
+
+int64_t __gold_arg_count(void) {
+    return __gold_argc;
+}
+
+void *__gold_arg_at(int64_t index) {
+    if (index < 0 || index >= __gold_argc || __gold_argv == 0 ||
+        __gold_argv[index] == 0) {
+        return __gold_empty_string();
+    }
+    const char *text = __gold_argv[index];
+    size_t length = strlen(text);
+    char *copy = (char *)__gold_str_alloc((int64_t)length + 1);
+    memcpy(copy, text, length + 1);
+    return copy;
+}
+
 void *__gold_read_line(void) {
     char buffer[8192];
     if (!fgets(buffer, sizeof(buffer), stdin)) {
@@ -285,6 +321,18 @@ void *__gold_read_line(void) {
 }
 
 /* Format an i64 as a managed decimal string. */
+int64_t __gold_str_contains(const char *haystack, const char *needle) {
+    return strstr(haystack, needle) != NULL ? 1 : 0;
+}
+
+void *__gold_bool_str(int64_t value) {
+    const char *source = value ? "true" : "false";
+    size_t length = strlen(source);
+    char *copy = (char *)__gold_str_alloc((int64_t)length + 1);
+    memcpy(copy, source, length + 1);
+    return copy;
+}
+
 void *__gold_i64_str(int64_t value) {
     char buffer[32];
     int length = snprintf(buffer, sizeof(buffer), "%lld", (long long)value);

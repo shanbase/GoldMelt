@@ -547,10 +547,13 @@ fn rewrite_block(
 ) -> Result<(), MeltError> {
     for statement in statements {
         match &mut statement.kind {
-            StatementKind::Let { value, .. }
-            | StatementKind::Assign { value, .. }
-            | StatementKind::Print(value) => {
+            StatementKind::Let { value, .. } | StatementKind::Assign { value, .. } => {
                 rewrite_expression(value, prefix, root, local_names, imports, sources)?;
+            }
+            StatementKind::Print(values) => {
+                for value in values {
+                    rewrite_expression(value, prefix, root, local_names, imports, sources)?;
+                }
             }
             StatementKind::IndexAssign {
                 array,
@@ -584,6 +587,10 @@ fn rewrite_block(
             } => {
                 rewrite_expression(start, prefix, root, local_names, imports, sources)?;
                 rewrite_expression(end, prefix, root, local_names, imports, sources)?;
+                rewrite_block(body, prefix, root, local_names, imports, sources)?;
+            }
+            StatementKind::ForEach { iterable, body, .. } => {
+                rewrite_expression(iterable, prefix, root, local_names, imports, sources)?;
                 rewrite_block(body, prefix, root, local_names, imports, sources)?;
             }
             StatementKind::Expr(expression) => {
@@ -801,6 +808,21 @@ fn stdlib_native(name: &str) -> Option<StdNative> {
             "json",
             include_str!("../../packages/json/Gold.toml"),
             include_str!("../../packages/json/src/lib.rs"),
+        ),
+        "env" => (
+            "env",
+            include_str!("../../packages/env/Gold.toml"),
+            include_str!("../../packages/env/src/lib.rs"),
+        ),
+        "https" => (
+            "https",
+            include_str!("../../packages/https/Gold.toml"),
+            include_str!("../../packages/https/src/lib.rs"),
+        ),
+        "httpserver" => (
+            "httpserver",
+            include_str!("../../packages/httpserver/Gold.toml"),
+            include_str!("../../packages/httpserver/src/lib.rs"),
         ),
         _ => return None,
     };

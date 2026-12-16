@@ -1,0 +1,12 @@
+# Foreach loops, array equality/concatenation, and string interpolation.
+def main():
+    let scores: [i64] = [10, 20, 30]
+    let total: i64 = 0
+    for score in scores:
+        total += score
+    print("count={len(scores)} total={total}")
+    for word in ["gold", "melt"]:
+        print("word: {word}")
+    print(scores + [40] == [10, 20, 30, 40])
+    for ch in "ab":
+        print(ch + 1)

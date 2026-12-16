@@ -1,3 +1,7 @@
+# Ownership tour: text (str) and arrays ([i64], [str]) each
+# have exactly one owner. Storing a value moves it to its new
+# home; clone() makes an explicit copy; passing a value to a
+# function only borrows it. Whole numbers (i64) copy freely.
 def shout(message: str) -> str:
     return message + "!"
 
@@ -6,10 +10,10 @@ def take(values: [i64]) -> i64:
 
 def main():
     # Heap values move on assignment; clone copies them explicitly.
-    s: str = "gold"
-    t: str = s
+    let s = "gold"
+    let t = s  # moves s into t; s is used up now
     print(t)
-    u: str = clone(t)
+    let u = clone(t)  # an independent copy; t stays usable
     print(t)
     print(u)
 
@@ -17,31 +21,31 @@ def main():
     print("a" + "b" + t)
 
     # Arrays follow the same ownership rules.
-    a: [i64] = [1, 2, 3]
-    b: [i64] = a
+    let a = [1, 2, 3]
+    let b = a  # moves a into b
     print(len(b))
-    c: [i64] = clone(b)
+    let c = clone(b)
     print(len(b))
     print(len(c))
 
     # Calls borrow their arguments, so `b` is still usable afterwards.
     print(take(b))
     print(len(b))
-    w: str = shout("hi")
+    let w = shout("hi")
     print(w)
 
     # [str] arrays own their element strings.
-    words: [str] = ["one", "two"]
+    let words = ["one", "two"]
     print(words[0])
     words[1] = "TWO"
     print(words[1])
-    first: str = words[0]
+    let first = words[0]  # reading a [str] element clones it out
     print(first)
     print(words[0])
 
     # Strings built inside a loop are freed on every iteration.
-    i: i64 = 0
+    let i = 0  # a whole-number counter
     while i < 3:
-        tmp: str = "iter" + "x"
+        let tmp = "iter" + "x"
         print(tmp)
         i = i + 1

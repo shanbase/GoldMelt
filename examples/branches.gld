@@ -1,3 +1,5 @@
+# if/else choosing between two whole numbers (i64 is just a
+# whole number): whichever branch runs, it returns the larger one.
 def larger(a: i64, b: i64) -> i64:
     if a > b:
         return a
@@ -5,7 +7,7 @@ def larger(a: i64, b: i64) -> i64:
         return b
 
 def main():
-    value: i64 = larger(8, 3)
+    let value = larger(8, 3)
     if value == 8:
         print(value)
         print("larger")

@@ -1,0 +1,99 @@
+# Base64 encoding/decoding (RFC 4648, standard alphabet with padding,
+# plus the URL-safe variant without padding). Encoding works on the
+# bytes of the input string. Decoding is exact for byte values below
+# 128 (ordinary text); invalid input decodes to "".
+
+def b64_alphabet() -> str:
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+def b64_encode(text: str) -> str:
+    let alpha: str = b64_alphabet()
+    let out: str = ""
+    let i: i64 = 0
+    while i < len(text):
+        let remain: i64 = len(text) - i
+        let b0: i64 = text[i]
+        let b1: i64 = 0
+        let b2: i64 = 0
+        if remain > 1:
+            b1 = text[i + 1]
+        if remain > 2:
+            b2 = text[i + 2]
+        out += substr(alpha, b0 / 4, 1)
+        out += substr(alpha, ((b0 % 4) * 16) + (b1 / 16), 1)
+        if remain > 1:
+            out += substr(alpha, ((b1 % 16) * 4) + (b2 / 64), 1)
+        else:
+            out += "="
+        if remain > 2:
+            out += substr(alpha, b2 % 64, 1)
+        else:
+            out += "="
+        i += 3
+    return out
+
+def b64_value(byte: i64) -> i64:
+    let alpha: str = b64_alphabet()
+    let i: i64 = 0
+    while i < len(alpha):
+        if alpha[i] == byte:
+            return i
+        i += 1
+    return -1
+
+def b64_decode(text: str) -> str:
+    let clean: str = ""
+    let s: i64 = 0
+    while s < len(text):
+        let sc: i64 = text[s]
+        if sc != 32 and sc != 10 and sc != 13 and sc != 9:
+            clean += substr(text, s, 1)
+        s += 1
+    if len(clean) % 4 != 0:
+        return ""
+    let out: str = ""
+    let i: i64 = 0
+    while i < len(clean):
+        let v0: i64 = b64_value(clean[i])
+        let v1: i64 = b64_value(clean[i + 1])
+        let c2: i64 = clean[i + 2]
+        let c3: i64 = clean[i + 3]
+        let v2: i64 = b64_value(c2)
+        let v3: i64 = b64_value(c3)
+        if v0 < 0 or v1 < 0:
+            return ""
+        if c2 == 61:
+            if c3 != 61:
+                return ""
+            out += chr(v0 * 4 + v1 / 16)
+        elif c3 == 61:
+            if v2 < 0:
+                return ""
+            out += chr(v0 * 4 + v1 / 16)
+            out += chr(((v1 % 16) * 16) + (v2 / 4))
+        else:
+            if v2 < 0 or v3 < 0:
+                return ""
+            out += chr(v0 * 4 + v1 / 16)
+            out += chr(((v1 % 16) * 16) + (v2 / 4))
+            out += chr(((v2 % 4) * 64) + v3)
+        i += 4
+    return out
+
+def b64url_encode(text: str) -> str:
+    let enc: str = b64_encode(text)
+    let out: str = ""
+    let i: i64 = 0
+    while i < len(enc):
+        let c: i64 = enc[i]
+        if c == 61:
+            i += 1
+            continue
+        elif c == 43:
+            out += "-"
+        elif c == 47:
+            out += "_"
+        else:
+            out += substr(enc, i, 1)
+        i += 1
+    return out

@@ -470,6 +470,78 @@ void __gold_gui_set_title(int64_t handle, const char *title) {
     }
 }
 
+int64_t __gold_gui_set_window_title(int64_t handle, const char *title) {
+    if (!handle || !title) {
+        return 0;
+    }
+    WCHAR *wide = gold_utf8_to_wide(title);
+    if (!wide) {
+        return 0;
+    }
+    BOOL ok = SetWindowTextW((HWND)(intptr_t)handle, wide);
+    free(wide);
+    return ok ? 1 : 0;
+}
+
+int64_t __gold_gui_set_clipboard_text(const char *text) {
+    if (!text) {
+        return 0;
+    }
+    WCHAR *wide = gold_utf8_to_wide(text);
+    if (!wide) {
+        return 0;
+    }
+    int64_t ok = 0;
+    if (OpenClipboard(NULL)) {
+        EmptyClipboard();
+        size_t bytes = (wcslen(wide) + 1) * sizeof(WCHAR);
+        HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        if (memory) {
+            void *destination = GlobalLock(memory);
+            if (destination) {
+                memcpy(destination, wide, bytes);
+                GlobalUnlock(memory);
+                if (SetClipboardData(CF_UNICODETEXT, memory)) {
+                    ok = 1;
+                } else {
+                    GlobalFree(memory);
+                }
+            } else {
+                GlobalFree(memory);
+            }
+        }
+        CloseClipboard();
+    }
+    free(wide);
+    return ok;
+}
+
+char *__gold_gui_get_clipboard_text(void) {
+    if (!OpenClipboard(NULL)) {
+        char *empty = (char *)__gold_str_alloc(1);
+        empty[0] = '\0';
+        return empty;
+    }
+    HANDLE data = GetClipboardData(CF_UNICODETEXT);
+    if (!data) {
+        CloseClipboard();
+        char *empty = (char *)__gold_str_alloc(1);
+        empty[0] = '\0';
+        return empty;
+    }
+    const WCHAR *wide = (const WCHAR *)GlobalLock(data);
+    if (!wide) {
+        CloseClipboard();
+        char *empty = (char *)__gold_str_alloc(1);
+        empty[0] = '\0';
+        return empty;
+    }
+    char *text = gold_wide_to_utf8(wide, (int)wcslen(wide));
+    GlobalUnlock(data);
+    CloseClipboard();
+    return text;
+}
+
 int64_t __gold_gui_poll(int64_t handle, void *events) {
     GoldWindow *gs = gold_find(handle);
     if (!gs) {
@@ -881,6 +953,23 @@ int64_t __gold_gui_is_open(int64_t handle) {
 void __gold_gui_set_title(int64_t handle, const char *title) {
     (void)handle;
     (void)title;
+}
+
+int64_t __gold_gui_set_window_title(int64_t handle, const char *title) {
+    (void)handle;
+    (void)title;
+    return 0;
+}
+
+int64_t __gold_gui_set_clipboard_text(const char *text) {
+    (void)text;
+    return 0;
+}
+
+char *__gold_gui_get_clipboard_text(void) {
+    char *empty = (char *)__gold_str_alloc(1);
+    empty[0] = '\0';
+    return empty;
 }
 
 int64_t __gold_gui_poll(int64_t handle, void *events) {

@@ -1,0 +1,90 @@
+# Path splitting and joining. Both `/` and `\` count as separators;
+# joining always inserts `/`. Trailing separators are ignored when
+# taking a dirname/basename (except for the root itself).
+
+def path_last_sep(p: str) -> i64:
+    let found: i64 = -1
+    let i: i64 = 0
+    while i < len(p):
+        let c: i64 = p[i]
+        if c == 47 or c == 92:
+            found = i
+        i += 1
+    return found
+
+def path_strip_trailing(p: str) -> str:
+    let end: i64 = len(p)
+    while end > 1:
+        let c: i64 = p[end - 1]
+        if c == 47 or c == 92:
+            end -= 1
+        else:
+            break
+    return substr(p, 0, end)
+
+def path_join(a: str, b: str) -> str:
+    if len(b) > 0 and (b[0] == 47 or b[0] == 92):
+        return clone(b)
+    if len(a) == 0:
+        return clone(b)
+    let last: i64 = a[len(a) - 1]
+    if last == 47 or last == 92:
+        return a + b
+    return a + "/" + b
+
+def path_dirname(p: str) -> str:
+    let trimmed: str = path_strip_trailing(p)
+    let idx: i64 = path_last_sep(trimmed)
+    if idx < 0:
+        return "."
+    if idx == 0:
+        return substr(trimmed, 0, 1)
+    return substr(trimmed, 0, idx)
+
+def path_basename(p: str) -> str:
+    let trimmed: str = path_strip_trailing(p)
+    let idx: i64 = path_last_sep(trimmed)
+    let start: i64 = 0
+    if idx >= 0:
+        start = idx + 1
+    return substr(trimmed, start, len(trimmed) - start)
+
+def path_ext(p: str) -> str:
+    let base: str = path_basename(p)
+    let dot: i64 = -1
+    let i: i64 = 0
+    while i < len(base):
+        if base[i] == 46:
+            dot = i
+        i += 1
+    if dot <= 0:
+        return ""
+    return substr(base, dot + 1, len(base) - dot - 1)
+
+def path_stem(p: str) -> str:
+    let base: str = path_basename(p)
+    let ext: str = path_ext(p)
+    let keep: i64 = len(base)
+    if len(ext) > 0:
+        keep = len(base) - len(ext) - 1
+    return substr(base, 0, keep)
+
+def path_is_absolute(p: str) -> bool:
+    if len(p) == 0:
+        return False
+    if p[0] == 47 or p[0] == 92:
+        return True
+    if len(p) >= 2 and p[1] == 58:
+        return True
+    return False
+
+def path_with_ext(p: str, ext: str) -> str:
+    let dir: str = path_dirname(p)
+    let stem: str = path_stem(p)
+    let name: str = clone(stem)
+    if len(ext) > 0:
+        name = stem + "." + ext
+    let joined: str = path_join(dir, name)
+    if dir == ".":
+        return name
+    return joined

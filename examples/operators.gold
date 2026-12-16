@@ -1,0 +1,14 @@
+# Bitwise operators, hex literals, leading-dot floats, and string ordering.
+# Comparisons print as 1 (true) or 0 (false).
+def main():
+    print(0xFF)
+    print(0x10_00)
+    print(1 | 2 & 0)
+    print(~0)
+    print(-8 >> 1)
+    print(1 << 10)
+    print(6 & 3 | 8 ^ 1)
+    print(.5 + .25)
+    print("apple" < "banana")
+    print("abc" <= "abc")
+    print("b" > "a")

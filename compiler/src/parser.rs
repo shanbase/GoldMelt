@@ -100,10 +100,10 @@ impl Parser {
         }
         let name = self.take_name("expected a type name")?;
         match name.as_str() {
-            "i64" => Ok(Type::I64),
-            "f64" => Ok(Type::F64),
+            "i64" | "int" => Ok(Type::I64),
+            "f64" | "float" => Ok(Type::F64),
             "bool" => Ok(Type::Bool),
-            "str" => Ok(Type::Str),
+            "str" | "string" => Ok(Type::Str),
             "unit" => Ok(Type::Unit),
             _ => Err(Diagnostic {
                 code: "E0101",
@@ -266,15 +266,29 @@ impl Parser {
         } else if self.consume(&Kind::For) {
             let variable = self.take_name("expected loop variable after `for`")?;
             self.expect(&Kind::In, "expected `in` after loop variable")?;
-            let start = self.expression(0)?;
-            self.expect(&Kind::DotDot, "expected `..` between range bounds")?;
-            let end = self.expression(0)?;
-            self.expect(&Kind::Colon, "expected `:` after range")?;
-            StatementKind::ForRange {
-                variable,
-                start,
-                end,
-                body: self.block()?,
+            let first = self.expression(0)?;
+            if self.consume(&Kind::Colon) {
+                StatementKind::ForEach {
+                    variable,
+                    iterable: first,
+                    body: self.block()?,
+                }
+            } else {
+                let inclusive = if self.consume(&Kind::DotDotEq) {
+                    true
+                } else {
+                    self.expect(&Kind::DotDot, "expected `..` or `..=` between range bounds")?;
+                    false
+                };
+                let end = self.expression(0)?;
+                self.expect(&Kind::Colon, "expected `:` after range")?;
+                StatementKind::ForRange {
+                    variable,
+                    start: first,
+                    end,
+                    inclusive,
+                    body: self.block()?,
+                }
             }
         } else if self.consume(&Kind::Break) {
             StatementKind::Break
@@ -321,13 +335,9 @@ impl Parser {
                     ));
                 }
             } else {
-                if let ExpressionKind::Call {
-                    name,
-                    mut arguments,
-                } = expression.kind.clone()
-                {
-                    if name == "print" && arguments.len() == 1 {
-                        StatementKind::Print(arguments.remove(0))
+                if let ExpressionKind::Call { name, arguments } = expression.kind.clone() {
+                    if name == "print" && !arguments.is_empty() {
+                        StatementKind::Print(arguments)
                     } else {
                         StatementKind::Expr(expression)
                     }
@@ -338,7 +348,10 @@ impl Parser {
         };
         let compound = matches!(
             &kind,
-            StatementKind::If { .. } | StatementKind::While { .. } | StatementKind::ForRange { .. }
+            StatementKind::If { .. }
+                | StatementKind::While { .. }
+                | StatementKind::ForRange { .. }
+                | StatementKind::ForEach { .. }
         );
         if !compound && !self.at(&Kind::Newline) && !self.at(&Kind::Dedent) && !self.at(&Kind::Eof)
         {
@@ -350,7 +363,7 @@ impl Parser {
     fn expression(&mut self, min_precedence: u8) -> Result<Expression, Diagnostic> {
         let mut left = self.prefix()?;
         loop {
-            if min_precedence <= 8 && self.consume(&Kind::LBracket) {
+            if min_precedence <= 11 && self.consume(&Kind::LBracket) {
                 let index = self.expression(0)?;
                 self.expect(&Kind::RBracket, "expected `]` after array index")?;
                 let span = left.span;
@@ -395,6 +408,40 @@ impl Parser {
                 self.advance();
                 ExpressionKind::Float(value)
             }
+            Kind::Interpolated(parts) => {
+                self.advance();
+                let mut result: Option<Expression> = None;
+                for part in parts {
+                    let piece = match part {
+                        crate::lexer::InterpPart::Lit(text) => Expression {
+                            kind: ExpressionKind::String(text),
+                            span: token.span,
+                        },
+                        crate::lexer::InterpPart::Hole(source) => Expression {
+                            kind: ExpressionKind::Call {
+                                name: "__gold_interp_str".to_owned(),
+                                arguments: vec![self.parse_hole_expression(&source, token.span)?],
+                            },
+                            span: token.span,
+                        },
+                    };
+                    result = Some(match result {
+                        None => piece,
+                        Some(left) => Expression {
+                            kind: ExpressionKind::Binary {
+                                left: Box::new(left),
+                                op: BinaryOp::Add,
+                                right: Box::new(piece),
+                            },
+                            span: token.span,
+                        },
+                    });
+                }
+                match result {
+                    Some(expression) => expression.kind,
+                    None => ExpressionKind::String(String::new()),
+                }
+            }
             Kind::String(value) => {
                 self.advance();
                 ExpressionKind::String(value)
@@ -428,14 +475,21 @@ impl Parser {
                 self.advance();
                 ExpressionKind::Unary {
                     op: UnaryOp::Negate,
-                    value: Box::new(self.expression(7)?),
+                    value: Box::new(self.expression(11)?),
                 }
             }
             Kind::Not => {
                 self.advance();
                 ExpressionKind::Unary {
                     op: UnaryOp::Not,
-                    value: Box::new(self.expression(7)?),
+                    value: Box::new(self.expression(11)?),
+                }
+            }
+            Kind::Tilde => {
+                self.advance();
+                ExpressionKind::Unary {
+                    op: UnaryOp::BitNot,
+                    value: Box::new(self.expression(11)?),
                 }
             }
             Kind::Name(name) => {
@@ -491,6 +545,33 @@ impl Parser {
         })
     }
 
+    fn parse_hole_expression(
+        &mut self,
+        source: &str,
+        span: crate::lexer::Span,
+    ) -> Result<Expression, Diagnostic> {
+        let tokens =
+            crate::lexer::lex_with_source_id(source.trim(), span.source_id).map_err(|mut d| {
+                d.span = span;
+                d
+            })?;
+        let mut sub = Parser { tokens, cursor: 0 };
+        let expression = sub.expression(0).map_err(|mut d| {
+            d.span = span;
+            d
+        })?;
+        sub.skip_newlines();
+        if !sub.at(&Kind::Eof) {
+            return Err(Diagnostic {
+                code: "E0104",
+                message: "expected a single expression in interpolation hole".to_owned(),
+                span,
+                help: None,
+            });
+        }
+        Ok(expression)
+    }
+
     fn binary_operator(&self) -> Option<(BinaryOp, u8)> {
         Some(match self.current().kind {
             Kind::Or => (BinaryOp::Or, 1),
@@ -501,11 +582,17 @@ impl Parser {
             Kind::LessEqual => (BinaryOp::LessEqual, 4),
             Kind::Greater => (BinaryOp::Greater, 4),
             Kind::GreaterEqual => (BinaryOp::GreaterEqual, 4),
-            Kind::Plus => (BinaryOp::Add, 5),
-            Kind::Minus => (BinaryOp::Subtract, 5),
-            Kind::Star => (BinaryOp::Multiply, 6),
-            Kind::Slash => (BinaryOp::Divide, 6),
-            Kind::Percent => (BinaryOp::Remainder, 6),
+            Kind::In => (BinaryOp::In, 4),
+            Kind::Pipe => (BinaryOp::BitOr, 5),
+            Kind::Caret => (BinaryOp::BitXor, 6),
+            Kind::Amp => (BinaryOp::BitAnd, 7),
+            Kind::ShiftLeft => (BinaryOp::ShiftLeft, 8),
+            Kind::ShiftRight => (BinaryOp::ShiftRight, 8),
+            Kind::Plus => (BinaryOp::Add, 9),
+            Kind::Minus => (BinaryOp::Subtract, 9),
+            Kind::Star => (BinaryOp::Multiply, 10),
+            Kind::Slash => (BinaryOp::Divide, 10),
+            Kind::Percent => (BinaryOp::Remainder, 10),
             _ => return None,
         })
     }

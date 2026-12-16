@@ -1,0 +1,97 @@
+# Small formatting helpers: padding to a width, thousands separators,
+# and human-readable byte sizes. Widths count bytes (like len), which
+# is exact for ASCII text.
+
+def fmt_pad_left(text: str, width: i64) -> str:
+    if width <= len(text):
+        return clone(text)
+    let out: str = ""
+    let needed: i64 = width - len(text)
+    let p: i64 = 0
+    while p < needed:
+        out += " "
+        p += 1
+    out += text
+    return out
+
+def fmt_pad_right(text: str, width: i64) -> str:
+    let out: str = clone(text)
+    let needed: i64 = width - len(text)
+    let p: i64 = 0
+    while p < needed:
+        out += " "
+        p += 1
+    return out
+
+def fmt_center(text: str, width: i64) -> str:
+    let total_pad: i64 = width - len(text)
+    if total_pad <= 0:
+        return clone(text)
+    let left_n: i64 = total_pad / 2
+    let right_n: i64 = total_pad - left_n
+    let out: str = ""
+    let p: i64 = 0
+    while p < left_n:
+        out += " "
+        p += 1
+    out += text
+    p = 0
+    while p < right_n:
+        out += " "
+        p += 1
+    return out
+
+def fmt_pad_left_fill(text: str, width: i64, fill: str) -> str:
+    if width <= len(text):
+        return clone(text)
+    let fill_char: str = " "
+    if len(fill) > 0:
+        fill_char = substr(fill, 0, 1)
+    let out: str = ""
+    let needed: i64 = width - len(text)
+    let p: i64 = 0
+    while p < needed:
+        out += fill_char
+        p += 1
+    out += text
+    return out
+
+def fmt_int_commas(value: i64) -> str:
+    let neg: bool = value < 0
+    let mag: i64 = value
+    if neg:
+        mag = -value
+    let digits: str = to_str(mag)
+    let out: str = ""
+    if neg:
+        out = "-"
+    let idx: i64 = 0
+    let dlen: i64 = len(digits)
+    while idx < dlen:
+        if idx > 0 and (dlen - idx) % 3 == 0:
+            out += ","
+        out += substr(digits, idx, 1)
+        idx += 1
+    return out
+
+def fmt_bytes(count: i64) -> str:
+    let v: i64 = count
+    if v < 0:
+        v = 0
+    if v < 1024:
+        return to_str(v) + " B"
+    let size: i64 = 1024
+    let suffix: str = "KB"
+    if v >= 1099511627776:
+        size = 1099511627776
+        suffix = "TB"
+    elif v >= 1073741824:
+        size = 1073741824
+        suffix = "GB"
+    elif v >= 1048576:
+        size = 1048576
+        suffix = "MB"
+    let tenths: i64 = (v * 10 + size / 2) / size
+    let whole: i64 = tenths / 10
+    let frac: i64 = tenths % 10
+    return to_str(whole) + "." + to_str(frac) + " " + suffix

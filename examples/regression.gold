@@ -4,26 +4,26 @@ import math
 # at runtime. This is the same gradient descent as a real training
 # loop, scaled down to what Gold's scalar f64 math handles quickly.
 def main():
-    count: i64 = 200
-    xs: [f64] = new_f64(count)
-    ys: [f64] = new_f64(count)
+    let count = 200  # how many sample points to learn from
+    let xs = new_f64(count)
+    let ys = new_f64(count)
 
     math.seed(99)
-    index: i64 = 0
+    let index = 0
     while index < count:
-        x: f64 = to_f64(index) / 10.0
+        let x = to_f64(index) / 10.0
         xs[index] = x
         ys[index] = 3.0 * x + 7.0 + (math.range_f64(-1.0, 1.0))
         index = index + 1
 
-    w: f64 = 0.0
-    b: f64 = 0.0
-    epoch: i64 = 0
+    let w = 0.0
+    let b = 0.0
+    let epoch = 0
     while epoch < 500:
-        i: i64 = 0
+        let i = 0
         while i < count:
-            guess: f64 = w * xs[i] + b
-            err: f64 = guess - ys[i]
+            let guess = w * xs[i] + b
+            let err = guess - ys[i]
             w = w - 0.01 * err * xs[i] / to_f64(count)
             b = b - 0.01 * err / to_f64(count)
             i = i + 1

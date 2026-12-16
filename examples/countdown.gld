@@ -1,5 +1,9 @@
+# A while loop with a counter: count is a whole number (i64 is
+# just a whole number), the loop runs while count is above zero,
+# and each trip refills count with one less. Blank lines in the
+# source would change nothing - only the indented block runs.
 def main():
-    count: i64 = 3
+    let count = 3  # whole number, started at 3
     while count > 0:
         print(count)
         count = count - 1

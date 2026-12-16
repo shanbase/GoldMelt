@@ -1,0 +1,206 @@
+# text_editor_unsafe.gold - the same editor as text_editor.gold, with
+# two ownership mistakes deliberately introduced. DO NOT expect this
+# to run: `melt check` rejects it (first error E0230 in preview_line).
+# Fix that error and the compiler will then report the second one
+# (E0232 in broken_return below). See docs/memory-safety.md for the
+# full annotated walkthrough with real compiler logs.
+#
+# What to look for here:
+#   - lines live in a fixed-capacity [str] array plus a count (Gold
+#     arrays do not grow, so capacity + count is the buffer pattern)
+#   - helpers take the buffer as a borrowed parameter and mutate
+#     elements through index assignment (that is allowed)
+#   - a string parameter is never moved: helpers clone() it first
+#     when they need to store a copy
+#   - reading lines[i] hands back an owned clone, so callers may
+#     keep and mutate the result without touching the buffer
+#   - snapshots are clone(lines): fully independent copies you can
+#     restore from after edits prove wrong
+#   - index assignment evaluates the right-hand side first, so
+#     lines[0] = lines[0] and lines[1] += "!" below are both safe
+#
+# Run it:  melt run examples/memorysafety/text_editor.gold
+# It writes editor_snapshot.txt into the current directory.
+
+import text
+
+def load_demo(lines: [str]) -> i64:
+    lines[0] = "GoldNote text editor demo"
+    lines[1] = "ownership keeps every string safe"
+    lines[2] = "clone makes an independent copy"
+    lines[3] = "borrowed parameters stay with the caller"
+    lines[4] = "dropping happens exactly once"
+    lines[5] = "the compiler checks all of this"
+    lines[6] = "try breaking it in text_editor_unsafe.gold"
+    lines[7] = "then fix the error it shows you"
+    return 8
+
+def append_line(lines: [str], count: i64, text: str) -> i64:
+    if count >= len(lines):
+        return count
+    # text is borrowed: storing it directly would try to move the
+    # caller's parameter, so clone() first.
+    lines[count] = clone(text)
+    return count + 1
+
+def insert_line(lines: [str], count: i64, at: i64, text: str) -> i64:
+    if count >= len(lines):
+        return count
+    spot: i64 = at
+    if spot < 0:
+        spot = 0
+    if spot > count:
+        spot = count
+    shift: i64 = count - 1
+    while shift >= spot:
+        carried: str = lines[shift]
+        lines[shift + 1] = carried
+        shift = shift - 1
+    lines[spot] = clone(text)
+    return count + 1
+
+def delete_line(lines: [str], count: i64, at: i64) -> i64:
+    if at < 0:
+        return count
+    if at >= count:
+        return count
+    shift: i64 = at + 1
+    while shift < count:
+        carried: str = lines[shift]
+        lines[shift - 1] = carried
+        shift = shift + 1
+    lines[count - 1] = ""
+    return count - 1
+
+def duplicate_line(lines: [str], count: i64, idx: i64) -> i64:
+    if idx < 0:
+        return count
+    if idx >= count:
+        return count
+    # Reading an element clones it, so copy_text is ours to pass on.
+    copy_text: str = lines[idx]
+    return insert_line(lines, count, idx + 1, copy_text)
+
+def line_at(lines: [str], count: i64, idx: i64) -> str:
+    if idx < 0:
+        return ""
+    if idx >= count:
+        return ""
+    return lines[idx]
+
+def find_line(lines: [str], count: i64, needle: str) -> i64:
+    scan: i64 = 0
+    while scan < count:
+        item: str = lines[scan]
+        if text.contains(item, needle):
+            return scan
+        scan = scan + 1
+    return -1
+
+def count_words(text_value: str) -> i64:
+    words: i64 = 0
+    in_word: bool = false
+    pos: i64 = 0
+    while pos < len(text_value):
+        byte_v: i64 = text_value[pos]
+        is_space: bool = byte_v == 32 or byte_v == 10 or byte_v == 9 or byte_v == 13
+        if is_space:
+            in_word = false
+        elif not in_word:
+            in_word = true
+            words = words + 1
+        pos = pos + 1
+    return words
+
+def preview_line(lines: [str], idx: i64):
+    # BUG 1 (deliberate): draft_v is MOVED into moved_v by the second
+    # assignment, then read again on the last line. The compiler
+    # rejects that last read with E0230 (use of moved value).
+    draft_v: str = lines[idx]
+    moved_v: str = draft_v
+    print(moved_v)
+    print(draft_v)
+
+def broken_return(text: str) -> str:
+    # BUG 2 (deliberate, latent): text is a borrowed parameter, so
+    # returning it directly tries to move the caller's value (E0232).
+    # This error is only reported after Bug 1 is fixed, because the
+    # checker stops at the first error.
+    return text
+
+def make_upper(lines: [str], idx: i64):
+    item: str = lines[idx]
+    raised: str = text.upper(item)
+    lines[idx] = raised
+
+def snapshot_lines(lines: [str]) -> [str]:
+    # clone() on a borrowed parameter gives us a new owner:
+    # the snapshot shares nothing with the editor buffer.
+    return clone(lines)
+
+def restore_lines(lines: [str], snapshot: [str], count: i64):
+    scan: i64 = 0
+    while scan < count:
+        item: str = snapshot[scan]
+        lines[scan] = item
+        scan = scan + 1
+
+def join_lines(lines: [str], count: i64) -> str:
+    joined: str = ""
+    scan: i64 = 0
+    while scan < count:
+        item: str = lines[scan]
+        if scan == 0:
+            joined = item
+        else:
+            joined = joined + "\n" + item
+        scan = scan + 1
+    return joined
+
+def save_snapshot(lines: [str], count: i64, path: str) -> bool:
+    return write_file(path, join_lines(lines, count))
+
+def main():
+    lines: [str] = new_str(64)
+    count: i64 = load_demo(lines)
+    print("lines=" + to_str(count))
+
+    preview_line(lines, 0)
+    make_upper(lines, 0)
+    print(line_at(lines, count, 0))
+
+    count = duplicate_line(lines, count, 1)
+    count = insert_line(lines, count, 2, "Ship it")
+    count = delete_line(lines, count, count - 1)
+    print("lines=" + to_str(count))
+
+    whole: str = join_lines(lines, count)
+    print("words=" + to_str(count_words(whole)))
+
+    found: i64 = find_line(lines, count, "Ship")
+    print("found=" + to_str(found))
+
+    # Snapshot, break something on purpose, then restore.
+    snap: [str] = snapshot_lines(lines)
+    original_count: i64 = count
+    count = delete_line(lines, count, 0)
+    print("after delete=" + line_at(lines, count, 0))
+    restore_lines(lines, snap, original_count)
+    count = original_count
+    print("restored=" + line_at(lines, count, 0))
+
+    # Index assignment reads the RHS before dropping the old
+    # element, so both of these are safe (see docs/memory-safety.md).
+    lines[0] = lines[0]
+    lines[1] += "!"
+    print(line_at(lines, count, 1))
+
+    ok: bool = save_snapshot(lines, count, "editor_snapshot.txt")
+    if ok:
+        print("saved=yes")
+    else:
+        print("saved=no")
+
+    doc: str = join_lines(lines, count)
+    print(doc)
+    print("done")
